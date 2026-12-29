@@ -1,0 +1,404 @@
+<resources>
+    <string name="app_name">P.U Player</string>
+
+    <!-- Common -->
+    <string name="cd_back">Back</string>
+    <string name="cd_more_options">More options</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_ok">OK</string>
+    <string name="action_remove">Remove</string>
+    <string name="action_open_file">Open another file</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_dismiss">Dismiss</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_close">Close</string>
+
+    <!-- Welcome -->
+    <string name="welcome_title">Watch a Video</string>
+    <string name="welcome_subtitle">Open a file to start playing</string>
+    <string name="welcome_open_button">Open…</string>
+    <string name="welcome_recent_title">Recent</string>
+    <string name="welcome_remove_recent_title">Remove from Recent?</string>
+    <string name="welcome_remove_recent_message">Remove \"%1$s\" from your recent videos? The original file on your device will not be deleted.</string>
+    <string name="cd_app_logo">P.U Player logo</string>
+    <string name="cd_video_thumbnail">Thumbnail for %1$s</string>
+    <string name="welcome_finished_badge">Watched</string>
+    <string name="welcome_unknown_duration">Unknown length</string>
+
+    <!-- Navigation menu -->
+    <string name="menu_settings">Settings</string>
+    <string name="menu_help">Help</string>
+    <string name="menu_about">About</string>
+    <string name="menu_open">Open…</string>
+    <string name="menu_screenshot">Screenshot</string>
+    <string name="menu_video_info">Video Info</string>
+
+    <!-- Player controls -->
+    <string name="cd_play">Play</string>
+    <string name="cd_pause">Pause</string>
+    <string name="cd_replay">Replay</string>
+    <string name="cd_skip_back">Skip back %1$d seconds</string>
+    <string name="cd_skip_forward">Skip forward %1$d seconds</string>
+    <string name="cd_seek_bar">Playback progress</string>
+    <string name="cd_toggle_remaining_time">Toggle remaining time</string>
+    <string name="cd_mute">Mute audio</string>
+    <string name="cd_unmute">Unmute audio</string>
+    <string name="cd_tracks">Subtitles and audio tracks</string>
+    <string name="cd_speed">Playback speed</string>
+    <string name="cd_loop_on">Disable loop</string>
+    <string name="cd_loop_off">Enable loop</string>
+    <string name="cd_rotate">Rotate screen</string>
+    <string name="cd_pip">Enter picture-in-picture</string>
+    <string name="cd_enter_fullscreen">Enter fullscreen</string>
+    <string name="cd_exit_fullscreen">Exit fullscreen</string>
+    <string name="cd_lock_controls">Lock controls</string>
+    <string name="cd_unlock_controls">Unlock controls</string>
+    <string name="cd_scale_mode">Switch fit or fill</string>
+    <string name="player_locked_hint">Controls locked. Tap the lock button to unlock.</string>
+    <string name="player_speed_boost">2× Speed</string>
+    <string name="player_scale_fit">Fit</string>
+    <string name="player_scale_fill">Fill</string>
+    <string name="player_resumed_at">Resumed from %1$s</string>
+    <string name="player_play_from_start">Play from start</string>
+    <string name="player_buffering">Buffering…</string>
+    <string name="player_unknown_duration_notice">Duration unknown — seeking may be limited.</string>
+    <string name="player_brightness">Brightness</string>
+    <string name="player_volume">Volume</string>
+    <string name="player_muted">Muted</string>
+
+    <!-- Tracks & Subtitles -->
+    <string name="tracks_title">Subtitles &amp; Audio</string>
+    <string name="tracks_audio_section">Audio Track</string>
+    <string name="tracks_subtitle_section">Subtitles</string>
+    <string name="tracks_subtitles_off">Subtitles off</string>
+    <string name="tracks_no_audio">No selectable audio tracks</string>
+    <string name="tracks_no_subtitles">No embedded subtitle tracks</string>
+    <string name="tracks_load_external">Load subtitle file (SRT / VTT)…</string>
+    <string name="tracks_external_label">External: %1$s</string>
+    <string name="tracks_subtitle_loaded">Loaded subtitles: %1$s</string>
+    <string name="tracks_default_track">Track %1$d</string>
+
+    <!-- Speed -->
+    <string name="speed_title">Playback Speed</string>
+
+    <!-- Screenshot -->
+    <string name="screenshot_saved">Screenshot saved to Pictures/P.U Player</string>
+    <string name="screenshot_failed">Could not capture screenshot. Try again while the video is visible.</string>
+    <string name="screenshot_permission_denied">Storage permission is required to save screenshots on Android 9 and below.</string>
+
+    <!-- Video info -->
+    <string name="info_title">Video Info</string>
+    <string name="info_name">Name</string>
+    <string name="info_size">Size</string>
+    <string name="info_duration">Duration</string>
+    <string name="info_resolution">Resolution</string>
+    <string name="info_video_codec">Video codec</string>
+    <string name="info_audio_codec">Audio codec</string>
+    <string name="info_unknown">Unknown</string>
+    <string name="info_none">None</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_playback">Playback</string>
+    <string name="settings_resume_title">Resume playback</string>
+    <string name="settings_resume_subtitle">Continue videos from where you left off</string>
+    <string name="settings_loop_title">Loop by default</string>
+    <string name="settings_loop_subtitle">Restart videos automatically when they finish</string>
+    <string name="settings_skip_title">Skip duration</string>
+    <string name="settings_skip_subtitle">%1$d seconds per skip or double-tap</string>
+    <string name="settings_background_audio_title">Background audio</string>
+    <string name="settings_background_audio_subtitle">Keep playing audio when leaving P.U Player</string>
+    <string name="settings_section_controls">Controls</string>
+    <string name="settings_gestures_title">Touch gestures</string>
+    <string name="settings_gestures_subtitle">Swipe to scrub, adjust brightness and volume, pinch, or hold for 2×</string>
+    <string name="settings_section_subtitles">Subtitles</string>
+    <string name="settings_subtitle_size_title">Subtitle size</string>
+    <string name="settings_subtitle_size_value">%1$d sp</string>
+    <string name="settings_subtitle_opacity_title">Background opacity</string>
+    <string name="settings_subtitle_opacity_value">%1$d%%</string>
+    <string name="settings_subtitle_preview">Sample subtitle text</string>
+    <string name="settings_section_history">History</string>
+    <string name="settings_clear_history_title">Clear recent history</string>
+    <string name="settings_clear_history_subtitle">Remove all items and saved resume positions</string>
+    <string name="settings_clear_history_dialog_title">Clear recent history?</string>
+    <string name="settings_clear_history_dialog_message">This removes all recent videos and saved playback positions from P.U Player. Your video files will remain untouched.</string>
+    <string name="settings_history_cleared">Recent history cleared</string>
+    <string name="settings_notification_rationale">Allow notifications so playback controls stay visible during background audio.</string>
+
+    <!-- Help -->
+    <string name="help_title">Help</string>
+    <string name="help_section_buttons">Controls</string>
+    <string name="help_section_gestures">Gestures</string>
+    <string name="help_section_keyboard">Keyboard Shortcuts</string>
+
+    <!-- About -->
+    <string name="about_title">About</string>
+    <string name="about_version">Version %1$s</string>
+    <string name="about_inspired">Inspired by GNOME Showtime</string>
+    <string name="about_description">A simple, private, completely offline video player designed to put your video first with zero clutter, no internet access, and no ads.</string>
+    <string name="about_licenses">Open Source Licenses</string>
+    <string name="about_licenses_body">P.U Player uses open-source libraries licensed under the Apache License 2.0:\n\n• AndroidX Media3 (ExoPlayer &amp; MediaSession) — Apache 2.0\n• Jetpack Compose &amp; Material 3 — Apache 2.0\n• AndroidX Room &amp; DataStore — Apache 2.0\n• AndroidX Navigation Compose — Apache 2.0\n• Kotlin Coroutines &amp; Serialization — Apache 2.0\n\nNo third-party analytics, ad SDKs, or networking libraries are included.</string>
+
+    <!-- Errors -->
+    <string name="error_title_unsupported">Unsupported format</string>
+    <string name="error_msg_unsupported">This video uses a codec or container your device cannot decode. Try opening a different file such as MP4 (H.264/AAC) or WebM.</string>
+    <string name="error_title_corrupt">Unable to play file</string>
+    <string name="error_msg_corrupt">This file appears to be corrupted or incomplete and cannot be decoded.</string>
+    <string name="error_title_missing">File not found</string>
+    <string name="error_msg_missing">This video was moved or deleted from your device.</string>
+    <string name="error_title_permission">Access revoked</string>
+    <string name="error_msg_permission">P.U Player no longer has permission to read this file. Open it again with the file picker to restore access.</string>
+    <string name="error_title_subtitle">Invalid subtitle file</string>
+    <string name="error_msg_subtitle">The selected file is not a valid SRT or VTT subtitle file. Please choose a readable .srt or .vtt file.</string>
+    <string name="error_remove_broken_prompt">Would you also like to remove this item from your Recent list?</string>
+    <string name="error_remove_from_recent">Remove from Recent</string>
+
+    <!-- Media notification -->
+    <string name="notification_channel_name">Video playback</string>
+    <string name="notification_channel_description">Shows playback controls when playing video or background audio</string>
+
+    <!-- Bottom tabs -->
+    <string name="tab_video">Video</string>
+    <string name="tab_music">Music</string>
+
+    <!-- Music tab & library -->
+    <string name="music_title">Play Music</string>
+    <string name="music_subtitle">Add audio songs to listen offline in high quality</string>
+    <string name="music_add_songs">Add Songs…</string>
+    <string name="music_songs_section">Songs</string>
+    <string name="music_songs_count">%1$d songs</string>
+    <string name="music_song_count_one">1 song</string>
+    <string name="music_play_all">Play All</string>
+    <string name="music_shuffle_all">Shuffle</string>
+    <string name="music_search_placeholder">Search songs or artists…</string>
+    <string name="music_no_search_results">No matching songs found</string>
+    <string name="music_remove_title">Remove song?</string>
+    <string name="music_remove_message">Remove \"%1$s\" from your Music library? The original audio file on your device will not be deleted.</string>
+    <string name="music_added_count">Added %1$d songs</string>
+    <string name="music_added_one">Added 1 song</string>
+    <string name="music_rejected_non_audio">Only audio files are supported in the Music tab.</string>
+    <string name="music_partial_rejected">Added %1$d audio tracks; skipped %2$d non-audio files.</string>
+    <string name="music_now_playing">Now Playing</string>
+    <string name="music_unknown_artist">Unknown artist</string>
+    <string name="music_unknown_album">Unknown album</string>
+    <string name="music_audio_only_note">Audio only · Videos belong in the Video tab</string>
+
+    <!-- Music player controls -->
+    <string name="cd_album_art">Album artwork for %1$s</string>
+    <string name="cd_previous_track">Previous track</string>
+    <string name="cd_next_track">Next track</string>
+    <string name="cd_shuffle_on">Disable shuffle</string>
+    <string name="cd_shuffle_off">Enable shuffle</string>
+    <string name="cd_repeat_mode">Cycle repeat mode</string>
+    <string name="cd_sleep_timer">Sleep timer</string>
+    <string name="cd_queue">Playing queue</string>
+    <string name="cd_open_now_playing">Open Now Playing</string>
+    <string name="music_sleep_timer_title">Sleep Timer</string>
+    <string name="music_sleep_off">Off</string>
+    <string name="music_sleep_end_of_track">End of current song</string>
+    <string name="music_sleep_minutes">%1$d minutes</string>
+    <string name="music_sleep_active">Stops in %1$s</string>
+    <string name="music_sleep_end_active">Stops after this song</string>
+    <string name="music_queue_title">Up Next Queue</string>
+    <string name="music_queue_empty">Queue is empty</string>
+    <string name="music_song_info_title">Song Info</string>
+    <string name="music_info_artist">Artist</string>
+    <string name="music_info_album">Album</string>
+    <string name="music_info_codec">Format</string>
+    <string name="music_info_bitrate">Bitrate</string>
+    <string name="music_info_sample_rate">Sample rate</string>
+    <string name="music_menu_add_songs">Add songs…</string>
+    <string name="music_menu_song_info">Song Info</string>
+    <string name="music_menu_sleep_timer">Sleep Timer</string>
+
+    <!-- Phase 3 additions -->
+    <string name="music_filter_all">All</string>
+    <string name="music_filter_favorites">Favorites</string>
+    <string name="music_no_favorites">No favorite songs yet. Tap the heart while listening to save songs here.</string>
+    <string name="music_sort_recent">Recent</string>
+    <string name="music_sort_title">Title</string>
+    <string name="music_sort_artist">Artist</string>
+    <string name="music_sort_duration">Duration</string>
+    <string name="music_sort_most_played">Most Played</string>
+    <string name="cd_sort_songs">Sort songs</string>
+    <string name="cd_favorite_add">Add to favorites</string>
+    <string name="cd_favorite_remove">Remove from favorites</string>
+    <string name="cd_remove_from_queue">Remove from queue</string>
+    <string name="video_search_placeholder">Search recent videos…</string>
+    <string name="video_no_search_results">No matching videos found</string>
+    <string name="video_left_at">Left at %1$s</string>
+    <string name="settings_clear_music_title">Clear music library</string>
+    <string name="settings_clear_music_subtitle">Remove all songs, favorites, and play counts</string>
+    <string name="settings_clear_music_dialog_title">Clear music library?</string>
+    <string name="settings_clear_music_dialog_message">This removes all saved audio entries and favorites from P.U Player. Your original song files stay safe on your device.</string>
+    <string name="settings_music_cleared">Music library cleared</string>
+    <string name="settings_reset_title">Reset preferences</string>
+    <string name="settings_reset_subtitle">Restore default playback, gesture, and subtitle settings</string>
+    <string name="settings_reset_dialog_title">Reset preferences?</string>
+    <string name="settings_reset_dialog_message">All settings will return to their default values. Your Video history and Music library will not be affected.</string>
+    <string name="settings_reset_done">Preferences reset to defaults</string>
+    <string name="action_reset">Reset</string>
+    <string name="music_info_plays">Plays</string>
+    <string name="music_swipe_hint">Swipe cover to skip tracks</string>
+
+    <!-- Phase 4 additions -->
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_theme_title">Theme</string>
+    <string name="settings_theme_subtitle">Video and Music players always stay dark</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+
+    <string name="music_playlist_new">New Playlist</string>
+    <string name="music_playlist_new_title">Create playlist</string>
+    <string name="music_playlist_rename_title">Rename playlist</string>
+    <string name="music_playlist_name_hint">Playlist name</string>
+    <string name="music_playlist_create">Create</string>
+    <string name="music_playlist_save">Save</string>
+    <string name="music_playlist_delete_title">Delete playlist?</string>
+    <string name="music_playlist_delete_message">Delete \"%1$s\"? Your songs will remain in your Music library.</string>
+    <string name="music_playlist_empty">No songs in this playlist yet. Add songs from your library or Now Playing.</string>
+    <string name="music_playlist_add_to">Add to playlist…</string>
+    <string name="music_playlist_sheet_title">Save to Playlist</string>
+    <string name="music_playlist_no_playlists">No playlists yet. Create one to organize your songs.</string>
+    <string name="music_playlist_manage">Manage playlist</string>
+    <string name="music_playlist_rename">Rename</string>
+    <string name="music_playlist_delete">Delete</string>
+    <string name="music_playlist_added">Added to %1$s</string>
+    <string name="music_playlist_removed">Removed from %1$s</string>
+
+    <string name="music_stats_duration">Total %1$s</string>
+    <string name="music_stats_favorites">%1$d favorites</string>
+    <string name="music_stats_plays">%1$d plays</string>
+
+    <string name="cd_equalizer">Equalizer</string>
+    <string name="cd_move_up">Move up in queue</string>
+    <string name="cd_move_down">Move down in queue</string>
+    <string name="cd_track_options">Song options</string>
+    <string name="music_menu_equalizer">Equalizer</string>
+    <string name="music_eq_title">Equalizer</string>
+    <string name="music_eq_enable">Enable equalizer</string>
+    <string name="music_eq_bass_boost">Bass boost</string>
+    <string name="music_eq_unavailable">Equalizer activates once a song starts playing on a supported audio output.</string>
+    <string name="music_eq_preset_flat">Flat</string>
+    <string name="music_eq_preset_bass">Bass</string>
+    <string name="music_eq_preset_vocal">Vocal</string>
+    <string name="music_eq_preset_acoustic">Acoustic</string>
+    <string name="music_eq_preset_electronic">Electronic</string>
+
+    <!-- Phase 5 additions -->
+    <string name="menu_ab_loop">A–B Loop</string>
+    <string name="menu_sleep_timer">Sleep Timer</string>
+    <string name="player_ab_title">A–B Loop</string>
+    <string name="player_ab_set_a">Set A (%1$s)</string>
+    <string name="player_ab_set_b">Set B (%1$s)</string>
+    <string name="player_ab_jump_a">Jump to A</string>
+    <string name="player_ab_clear">Clear loop</string>
+    <string name="player_ab_point_a">Point A</string>
+    <string name="player_ab_point_b">Point B</string>
+    <string name="player_ab_not_set">Not set</string>
+    <string name="player_ab_badge_full">A %1$s – B %2$s</string>
+    <string name="player_ab_badge_a">A %1$s – …</string>
+    <string name="player_ab_badge_b">… – B %1$s</string>
+    <string name="player_ab_hint">Set A and B points to automatically repeat a section of the video.</string>
+    <string name="player_sleep_end_of_video">End of current video</string>
+    <string name="player_sleep_end_active">Stops after this video</string>
+    <string name="cd_step_back_frame">Previous frame</string>
+    <string name="cd_step_forward_frame">Next frame</string>
+    <string name="cd_clear_ab_loop">Clear A–B loop</string>
+
+    <string name="video_filter_all">All</string>
+    <string name="video_filter_unfinished">In Progress</string>
+    <string name="video_filter_watched">Watched</string>
+    <string name="video_sort_recent">Recent</string>
+    <string name="video_sort_name">Name</string>
+    <string name="video_sort_duration">Duration</string>
+    <string name="video_sort_progress">Progress</string>
+    <string name="video_no_unfinished">No unfinished videos right now.</string>
+    <string name="video_no_watched">No watched videos yet.</string>
+    <string name="video_count_one">1 video</string>
+    <string name="video_count_many">%1$d videos</string>
+    <string name="video_stats_unfinished">%1$d in progress</string>
+    <string name="cd_sort_videos">Sort videos</string>
+
+    <string name="settings_auto_hide_title">Controls auto-hide</string>
+    <string name="settings_auto_hide_subtitle">Hide player controls after %1$d seconds of playback</string>
+    <string name="settings_auto_hide_value">%1$ds</string>
+    <string name="music_playlist_summary_one">1 song · %1$s</string>
+    <string name="music_playlist_summary_many">%1$d songs · %2$s</string>
+
+    <!-- Phase 6 additions -->
+    <string name="video_filter_favorites">Favorites</string>
+    <string name="video_filter_watch_later">Watch Later</string>
+    <string name="video_sort_most_played">Most Played</string>
+    <string name="video_no_favorites">No favorite videos yet. Tap the heart on any video to save it here.</string>
+    <string name="video_no_watch_later">Your Watch Later list is empty. Add videos from the menu.</string>
+    <string name="video_stats_favorites">%1$d favorites</string>
+    <string name="video_stats_watch_later">%1$d saved</string>
+    <string name="video_menu_button">Menu</string>
+    <string name="cd_video_options">Video options</string>
+    <string name="cd_video_tab_menu">Video tab menu</string>
+    <string name="cd_music_tab_menu">Music tab menu</string>
+    <string name="video_menu_continue">Continue watching</string>
+    <string name="video_menu_play">Play</string>
+    <string name="video_menu_resume">Resume from %1$s</string>
+    <string name="video_menu_play_start">Play from start</string>
+    <string name="video_menu_fav_add">Add to favorites</string>
+    <string name="video_menu_fav_remove">Remove from favorites</string>
+    <string name="video_menu_watch_later_add">Add to Watch Later</string>
+    <string name="video_menu_watch_later_remove">Remove from Watch Later</string>
+    <string name="video_menu_mark_watched">Mark as watched</string>
+    <string name="video_menu_reset_progress">Reset progress</string>
+    <string name="video_menu_details">Video details</string>
+    <string name="video_menu_clear_watched">Clear watched videos</string>
+    <string name="video_menu_reset_filters">Reset filters &amp; sort</string>
+    <string name="video_clear_watched_title">Clear watched videos?</string>
+    <string name="video_clear_watched_message">Remove %1$d watched video(s) from your Recent list? The original files on your device will not be deleted.</string>
+    <string name="video_info_progress">Progress</string>
+    <string name="video_info_status">Status</string>
+    <string name="video_status_favorite">Favorite</string>
+    <string name="video_status_watch_later">Watch Later</string>
+    <string name="video_status_standard">Standard</string>
+    <string name="video_badge_watch_later">Saved</string>
+    <string name="video_toast_fav_added">Added to video favorites</string>
+    <string name="video_toast_fav_removed">Removed from video favorites</string>
+    <string name="video_toast_wl_added">Added to Watch Later</string>
+    <string name="video_toast_wl_removed">Removed from Watch Later</string>
+    <string name="video_toast_marked_watched">Marked as watched</string>
+    <string name="video_toast_progress_reset">Progress reset</string>
+    <string name="video_toast_cleared_watched">Cleared %1$d watched video(s)</string>
+
+    <string name="music_filter_most_played">Most Played</string>
+    <string name="music_filter_recent_played">Recently Played</string>
+    <string name="music_no_most_played">No played songs yet. Play a song to build your top tracks.</string>
+    <string name="music_no_recent_played">No recently played songs yet.</string>
+    <string name="music_menu_button">Menu</string>
+    <string name="music_row_play_now">Play now</string>
+    <string name="music_row_play_next">Play next</string>
+    <string name="music_row_add_to_queue">Add to queue</string>
+    <string name="music_row_song_info">Song info</string>
+    <string name="music_toast_play_next">Playing next: %1$s</string>
+    <string name="music_toast_added_queue">Added to queue: %1$s</string>
+    <string name="music_menu_reset_filters">Reset filters &amp; sort</string>
+
+    <!-- Music player themes -->
+    <string name="music_theme_title">Player Theme</string>
+    <string name="music_theme_menu">Player theme</string>
+    <string name="cd_music_theme">Change player theme</string>
+    <string name="settings_music_theme_title">Songs player theme</string>
+    <string name="settings_music_theme_subtitle">Current: %1$s</string>
+    <string name="music_theme_artwork_glass">Artwork Glass</string>
+    <string name="music_theme_artwork_glass_desc">Reflects each song\'s banner colors</string>
+    <string name="music_theme_vinyl_noir">Vinyl Noir</string>
+    <string name="music_theme_vinyl_noir_desc">Spinning vinyl disc &amp; warm gold</string>
+    <string name="music_theme_aurora">Aurora</string>
+    <string name="music_theme_aurora_desc">Emerald, teal &amp; indigo glass waves</string>
+    <string name="music_theme_sunset">Sunset Velvet</string>
+    <string name="music_theme_sunset_desc">Warm crimson, coral &amp; plum glow</string>
+    <string name="music_theme_oceanic">Oceanic</string>
+    <string name="music_theme_oceanic_desc">Deep sapphire &amp; aqua glass</string>
+    <string name="music_theme_neon">Midnight Neon</string>
+    <string name="music_theme_neon_desc">Magenta &amp; cyan dual-rim glow</string>
+    <string name="music_theme_obsidian">Pure Obsidian</string>
+    <string name="music_theme_obsidian_desc">OLED black &amp; crisp silver frost</string>
+</resources>

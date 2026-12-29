@@ -1,0 +1,728 @@
+package com.example.ui.home
+
+import android.graphics.BitmapFactory
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.automirrored.outlined.TrendingUp
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
+import com.example.data.MusicTrackEntity
+import com.example.player.MusicPlayerUiState
+import com.example.player.MusicPlayerViewModel
+import com.example.player.MusicQuickFilter
+import com.example.ui.music.MusicTabContent
+import com.example.ui.theme.ArtworkGlassBackdrop
+import com.example.ui.theme.GlassCard
+import com.example.ui.theme.GlassCircleSurface
+import com.example.ui.theme.GlassMotion
+import com.example.ui.theme.LocalGlassAccent
+import com.example.ui.theme.LocalGlassSecondary
+import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.LocalReduceMotion
+import com.example.ui.theme.rememberAnimatedArtworkPalette
+import com.example.ui.theme.rememberArtworkBackdrop
+import com.example.ui.welcome.VideoFeedback
+import com.example.ui.welcome.VideoFilter
+import com.example.ui.welcome.VideoTabContent
+import com.example.ui.welcome.WelcomeViewModel
+import java.io.File
+
+enum class HomeTab {
+    VIDEO,
+    MUSIC,
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeHubScreen(
+    selectedTab: HomeTab,
+    onSelectTab: (HomeTab) -> Unit,
+    welcomeViewModel: WelcomeViewModel,
+    musicViewModel: MusicPlayerViewModel,
+    onOpenVideoPicker: () -> Unit,
+    onOpenRecentVideo: (String) -> Unit,
+    onAddMusicSongs: () -> Unit,
+    onOpenMusicPlayer: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenHelp: () -> Unit,
+    onOpenAbout: () -> Unit,
+) {
+    val darkTheme = LocalIsDarkTheme.current
+    val reduceMotion = LocalReduceMotion.current
+    val allTracks by musicViewModel.allTracks.collectAsStateWithLifecycle()
+    val filteredTracks by musicViewModel.filteredTracks.collectAsStateWithLifecycle()
+    val playlists by musicViewModel.playlists.collectAsStateWithLifecycle()
+    val memberships by musicViewModel.playlistMemberships.collectAsStateWithLifecycle()
+    val libraryStats by musicViewModel.libraryStats.collectAsStateWithLifecycle()
+    val musicState by musicViewModel.uiState.collectAsStateWithLifecycle()
+    val recentVideos by welcomeViewModel.recentVideos.collectAsStateWithLifecycle()
+
+    val backdropArtworkPath = remember(selectedTab, musicState.currentTrack, allTracks, recentVideos) {
+        when (selectedTab) {
+            HomeTab.MUSIC -> musicState.currentTrack?.albumArtPath?.takeIf { it.isNotBlank() }
+                ?: allTracks.firstOrNull { !it.albumArtPath.isNullOrBlank() }?.albumArtPath
+            HomeTab.VIDEO -> recentVideos.firstOrNull { !it.thumbnailPath.isNullOrBlank() }?.thumbnailPath
+                ?: musicState.currentTrack?.albumArtPath?.takeIf { it.isNotBlank() }
+        }
+    }
+    val artworkBackdrop = rememberArtworkBackdrop(artworkPath = backdropArtworkPath, darkTheme = darkTheme)
+    val artworkPalette = rememberAnimatedArtworkPalette(artworkBackdrop.palette)
+    val accentColor = artworkPalette.primary
+    val secondaryColor = artworkPalette.secondary
+
+    var menuExpanded by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) {
+        musicViewModel.messages.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+    LaunchedEffect(Unit) {
+        welcomeViewModel.feedback.collect { event ->
+            val msg = when (event) {
+                is VideoFeedback.FavoriteUpdated -> context.getString(
+                    if (event.isFavorite) R.string.video_toast_fav_added else R.string.video_toast_fav_removed
+                )
+                is VideoFeedback.WatchLaterUpdated -> context.getString(
+                    if (event.isWatchLater) R.string.video_toast_wl_added else R.string.video_toast_wl_removed
+                )
+                VideoFeedback.MarkedWatched -> context.getString(R.string.video_toast_marked_watched)
+                VideoFeedback.ProgressReset -> context.getString(R.string.video_toast_progress_reset)
+                is VideoFeedback.ClearedWatched -> context.getString(R.string.video_toast_cleared_watched, event.count)
+            }
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    val showMiniPlayer = musicState.currentTrack != null && musicState.isAudioSessionActive
+    val bottomContentPadding = if (showMiniPlayer) 180.dp else 104.dp
+
+    CompositionLocalProvider(
+        LocalGlassAccent provides accentColor,
+        LocalGlassSecondary provides secondaryColor,
+    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        ArtworkGlassBackdrop(
+            backdrop = artworkBackdrop,
+            palette = artworkPalette,
+            darkTheme = darkTheme,
+            intensity = if (selectedTab == HomeTab.MUSIC) 0.94f else 0.78f,
+        )
+
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets.statusBars,
+            snackbarHost = {
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .padding(bottom = if (showMiniPlayer) 156.dp else 88.dp, start = 16.dp, end = 16.dp),
+                ) { data ->
+                    GlassCard(
+                        shape = RoundedCornerShape(18.dp),
+                        darkTheme = darkTheme,
+                    ) {
+                        Text(
+                            text = data.visuals.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        )
+                    }
+                }
+            },
+            topBar = {
+                TopAppBar(
+                    title = {
+                        AnimatedContent(
+                            targetState = selectedTab,
+                            transitionSpec = {
+                                fadeIn(tween(if (reduceMotion) 0 else 180)) togetherWith
+                                    fadeOut(tween(if (reduceMotion) 0 else 160))
+                            },
+                            label = "home_title",
+                        ) { tab ->
+                            Text(
+                                text = when (tab) {
+                                    HomeTab.VIDEO -> stringResource(R.string.app_name)
+                                    HomeTab.MUSIC -> stringResource(R.string.tab_music)
+                                },
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onBackground,
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                    ),
+                    actions = {
+                        AnimatedVisibility(
+                            visible = selectedTab == HomeTab.MUSIC && allTracks.isNotEmpty(),
+                            enter = fadeIn(tween(if (reduceMotion) 0 else 180)),
+                            exit = fadeOut(tween(if (reduceMotion) 0 else 160)),
+                        ) {
+                            Box(modifier = Modifier.padding(end = 6.dp)) {
+                                GlassCircleSurface(
+                                    onClick = onAddMusicSongs,
+                                    darkGlass = darkTheme,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("music_topbar_add_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Add,
+                                        contentDescription = stringResource(R.string.music_add_songs),
+                                        tint = MaterialTheme.colorScheme.onBackground,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        Box(modifier = Modifier.padding(end = 8.dp)) {
+                            GlassCircleSurface(
+                                onClick = { menuExpanded = true },
+                                darkGlass = darkTheme,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("welcome_overflow_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.MoreVert,
+                                    contentDescription = stringResource(R.string.cd_more_options),
+                                    tint = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false },
+                                containerColor = if (darkTheme) Color(0xE61F2430) else Color(0xF0FFFFFF),
+                                shape = RoundedCornerShape(16.dp),
+                            ) {
+                                if (selectedTab == HomeTab.VIDEO) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.menu_open)) },
+                                        leadingIcon = { Icon(Icons.Outlined.FolderOpen, null) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onOpenVideoPicker()
+                                        },
+                                        modifier = Modifier.testTag("topbar_video_open"),
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.video_filter_favorites)) },
+                                        leadingIcon = { Icon(Icons.Outlined.FavoriteBorder, null) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            welcomeViewModel.setFilter(VideoFilter.FAVORITES)
+                                        },
+                                        modifier = Modifier.testTag("topbar_video_favorites"),
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.video_filter_watch_later)) },
+                                        leadingIcon = { Icon(Icons.Outlined.BookmarkBorder, null) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            welcomeViewModel.setFilter(VideoFilter.WATCH_LATER)
+                                        },
+                                        modifier = Modifier.testTag("topbar_video_watch_later"),
+                                    )
+                                } else {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.music_menu_add_songs)) },
+                                        leadingIcon = { Icon(Icons.Outlined.LibraryMusic, null) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onAddMusicSongs()
+                                        },
+                                        modifier = Modifier.testTag("topbar_music_add"),
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.music_filter_favorites)) },
+                                        leadingIcon = { Icon(Icons.Outlined.FavoriteBorder, null) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            musicViewModel.setQuickFilter(MusicQuickFilter.FAVORITES)
+                                        },
+                                        modifier = Modifier.testTag("topbar_music_favorites"),
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.music_filter_most_played)) },
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Outlined.TrendingUp, null) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            musicViewModel.setQuickFilter(MusicQuickFilter.MOST_PLAYED)
+                                        },
+                                        modifier = Modifier.testTag("topbar_music_most_played"),
+                                    )
+                                }
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(vertical = 4.dp),
+                                    color = if (darkTheme) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f),
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.menu_settings)) },
+                                    leadingIcon = { Icon(Icons.Outlined.Settings, null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onOpenSettings()
+                                    },
+                                    modifier = Modifier.testTag("menu_settings"),
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.menu_help)) },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.HelpOutline, null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onOpenHelp()
+                                    },
+                                    modifier = Modifier.testTag("menu_help"),
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.menu_about)) },
+                                    leadingIcon = { Icon(Icons.Outlined.Info, null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onOpenAbout()
+                                    },
+                                    modifier = Modifier.testTag("menu_about"),
+                                )
+                            }
+                        }
+                    },
+                )
+            },
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
+                val animMs = if (reduceMotion) 0 else 240
+                AnimatedContent(
+                    targetState = selectedTab,
+                    transitionSpec = {
+                        val toMusic = targetState == HomeTab.MUSIC
+                        (fadeIn(tween(animMs)) + slideInHorizontally(tween(animMs)) { if (toMusic) it / 12 else -it / 12 }) togetherWith
+                            (fadeOut(tween(animMs)) + slideOutHorizontally(tween(animMs)) { if (toMusic) -it / 12 else it / 12 })
+                    },
+                    label = "home_tab_content",
+                    modifier = Modifier.fillMaxSize(),
+                ) { tab ->
+                    when (tab) {
+                        HomeTab.VIDEO -> VideoTabContent(
+                            viewModel = welcomeViewModel,
+                            bottomInsetPadding = bottomContentPadding,
+                            onOpenFilePicker = onOpenVideoPicker,
+                            onOpenRecent = onOpenRecentVideo,
+                        )
+                        HomeTab.MUSIC -> MusicTabContent(
+                            allTracks = allTracks,
+                            filteredTracks = filteredTracks,
+                            playlists = playlists,
+                            playlistMemberships = memberships,
+                            libraryStats = libraryStats,
+                            playerState = musicState,
+                            bottomInsetPadding = bottomContentPadding,
+                            onAddSongs = onAddMusicSongs,
+                            onSearchQueryChanged = musicViewModel::onSearchQueryChanged,
+                            onQuickFilterChanged = musicViewModel::setQuickFilter,
+                            onResetFilters = musicViewModel::resetFiltersAndSort,
+                            onSelectPlaylist = musicViewModel::selectPlaylist,
+                            onCreatePlaylist = musicViewModel::createPlaylist,
+                            onRenamePlaylist = musicViewModel::renamePlaylist,
+                            onDeletePlaylist = musicViewModel::deletePlaylist,
+                            onToggleTrackInPlaylist = musicViewModel::toggleTrackInPlaylist,
+                            onSortOptionChanged = musicViewModel::setSortOption,
+                            onToggleFavorite = musicViewModel::toggleFavorite,
+                            onTrackClick = { track ->
+                                musicViewModel.playTrack(track)
+                                onOpenMusicPlayer()
+                            },
+                            onPlayNext = musicViewModel::playNext,
+                            onAddToQueue = musicViewModel::addToQueue,
+                            onPlayAll = {
+                                musicViewModel.playAll(shuffle = false)
+                                onOpenMusicPlayer()
+                            },
+                            onShuffleAll = {
+                                musicViewModel.playAll(shuffle = true)
+                                onOpenMusicPlayer()
+                            },
+                            onRemoveTrack = musicViewModel::removeTrackFromLibrary,
+                        )
+                    }
+                }
+
+                // Floating Mini-Player + Bottom Video / Music Glass Tab Bar
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    AnimatedVisibility(
+                        visible = showMiniPlayer,
+                        enter = fadeIn(tween(if (reduceMotion) 0 else 220)) +
+                            slideInVertically(GlassMotion.SlideSpring) { it / 2 },
+                        exit = fadeOut(tween(if (reduceMotion) 0 else 180)) +
+                            slideOutVertically(tween(if (reduceMotion) 0 else 180)) { it / 2 },
+                    ) {
+                        musicState.currentTrack?.let { current ->
+                            MusicMiniPlayerBar(
+                                track = current,
+                                state = musicState,
+                                darkTheme = darkTheme,
+                                accentColor = accentColor,
+                                secondaryColor = secondaryColor,
+                                onExpand = onOpenMusicPlayer,
+                                onTogglePlayPause = musicViewModel::togglePlayPause,
+                                onNext = musicViewModel::skipNext,
+                            )
+                        }
+                    }
+
+                    FloatingGlassTabBar(
+                        selectedTab = selectedTab,
+                        darkTheme = darkTheme,
+                        accentColor = accentColor,
+                        secondaryColor = secondaryColor,
+                        onSelectTab = onSelectTab,
+                    )
+                }
+            }
+        }
+    }
+    }
+}
+
+@Composable
+private fun MusicMiniPlayerBar(
+    track: MusicTrackEntity,
+    state: MusicPlayerUiState,
+    darkTheme: Boolean,
+    accentColor: Color,
+    secondaryColor: Color,
+    onExpand: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onNext: () -> Unit,
+) {
+    val artBitmap = remember(track.albumArtPath) {
+        val path = track.albumArtPath ?: return@remember null
+        val file = File(path)
+        if (file.exists()) {
+            runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
+        } else {
+            null
+        }
+    }
+    val progress = if (state.durationMs > 0L) {
+        (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+
+    GlassCard(
+        modifier = Modifier
+            .widthIn(max = 520.dp)
+            .fillMaxWidth()
+            .clickable(onClick = onExpand)
+            .testTag("music_mini_player"),
+        shape = RoundedCornerShape(20.dp),
+        darkTheme = darkTheme,
+        elevation = if (darkTheme) 0.dp else 12.dp,
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Brush.linearGradient(listOf(secondaryColor, accentColor))),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (artBitmap != null) {
+                        Image(
+                            bitmap = artBitmap,
+                            contentDescription = stringResource(R.string.cd_open_now_playing),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.MusicNote,
+                            contentDescription = stringResource(R.string.cd_open_now_playing),
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = track.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = track.displayArtist,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                IconButton(
+                    onClick = onTogglePlayPause,
+                    modifier = Modifier.testTag("mini_player_play_pause"),
+                ) {
+                    Icon(
+                        imageVector = if (state.isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                        contentDescription = stringResource(if (state.isPlaying) R.string.cd_pause else R.string.cd_play),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+
+                IconButton(
+                    onClick = onNext,
+                    modifier = Modifier.testTag("mini_player_next"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.SkipNext,
+                        contentDescription = stringResource(R.string.cd_next_track),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.5.dp)
+                    .background(
+                        if (darkTheme) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
+                    ),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress)
+                        .height(2.5.dp)
+                        .background(Brush.horizontalGradient(listOf(secondaryColor, accentColor))),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingGlassTabBar(
+    selectedTab: HomeTab,
+    darkTheme: Boolean,
+    accentColor: Color,
+    secondaryColor: Color,
+    onSelectTab: (HomeTab) -> Unit,
+) {
+    val reduceMotion = LocalReduceMotion.current
+
+    GlassCard(
+        modifier = Modifier
+            .widthIn(max = 360.dp)
+            .fillMaxWidth()
+            .height(62.dp)
+            .shadow(
+                elevation = if (darkTheme) 12.dp else 16.dp,
+                shape = CircleShape,
+                ambientColor = accentColor.copy(alpha = 0.28f),
+                spotColor = Color.Black.copy(alpha = 0.20f),
+            ),
+        shape = CircleShape,
+        darkTheme = darkTheme,
+        elevation = 0.dp,
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(5.dp),
+        ) {
+            val pillWidth = maxWidth / 2f
+            val indicatorOffset by animateDpAsState(
+                targetValue = if (selectedTab == HomeTab.VIDEO) 0.dp else pillWidth,
+                animationSpec = if (reduceMotion) tween(0) else GlassMotion.DpSpring,
+                label = "tab_indicator_offset",
+            )
+
+            // Animated sliding active capsule tinted by active song banner or video poster
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(pillWidth)
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .background(
+                        brush = if (selectedTab == HomeTab.MUSIC) {
+                            Brush.horizontalGradient(listOf(secondaryColor, accentColor))
+                        } else {
+                            Brush.horizontalGradient(listOf(accentColor, secondaryColor))
+                        },
+                        shape = CircleShape,
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = 0.44f),
+                        shape = CircleShape,
+                    ),
+            )
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                TabBarItem(
+                    icon = Icons.Outlined.Movie,
+                    label = stringResource(R.string.tab_video),
+                    selected = selectedTab == HomeTab.VIDEO,
+                    onClick = { onSelectTab(HomeTab.VIDEO) },
+                    testTag = "tab_video",
+                    modifier = Modifier.weight(1f),
+                )
+                TabBarItem(
+                    icon = Icons.Outlined.MusicNote,
+                    label = stringResource(R.string.tab_music),
+                    selected = selectedTab == HomeTab.MUSIC,
+                    onClick = { onSelectTab(HomeTab.MUSIC) },
+                    testTag = "tab_music",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabBarItem(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier,
+) {
+    val contentTint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier = modifier
+            .fillMaxSize()
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = contentTint,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = contentTint,
+        )
+    }
+}

@@ -44,6 +44,7 @@ import com.example.data.MusicTrackEntity
 import com.example.data.RecentVideoEntity
 import com.example.player.TimeFormatter
 import com.example.ui.theme.GlassCard
+import com.example.ui.theme.rememberCachedBitmap
 import com.example.ui.theme.LocalGlassAccent
 import com.example.ui.theme.LocalIsDarkTheme
 import java.io.File
@@ -136,6 +137,7 @@ fun RecentTabContent(
                     items(
                         items = recentVideos,
                         key = { "rv_${it.uri}" },
+                        contentType = { "recent_video" },
                     ) { video ->
                         RecentVideoMiniCard(
                             video = video,
@@ -164,6 +166,7 @@ fun RecentTabContent(
                     items(
                         items = recentTracks,
                         key = { "rm_${it.uri}" },
+                        contentType = { "recent_track" },
                     ) { track ->
                         RecentTrackMiniCard(
                             track = track,
@@ -185,11 +188,7 @@ private fun RecentVideoMiniCard(
     accent: Color,
     onClick: () -> Unit,
 ) {
-    val thumb = remember(video.thumbnailPath) {
-        val path = video.thumbnailPath ?: return@remember null
-        val file = File(path)
-        if (file.exists()) runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull() else null
-    }
+    val thumb = rememberCachedBitmap(video.thumbnailPath, maxDimPx = 168)
     GlassCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -266,11 +265,7 @@ private fun RecentTrackMiniCard(
     accent: Color,
     onClick: () -> Unit,
 ) {
-    val art = remember(track.albumArtPath) {
-        val path = track.albumArtPath ?: return@remember null
-        val file = File(path)
-        if (file.exists()) runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull() else null
-    }
+    val art = rememberCachedBitmap(track.albumArtPath, maxDimPx = 128)
     GlassCard(
         modifier = Modifier
             .fillMaxWidth()

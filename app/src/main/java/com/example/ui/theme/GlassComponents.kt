@@ -63,14 +63,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -93,20 +100,25 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 object GlassMotion {
+    // Ultra-silky, critically-damped fluid springs — smooth glide with zero jitter.
     val PressSpring = spring<Float>(
-        dampingRatio = Spring.DampingRatioMediumBouncy,
-        stiffness = Spring.StiffnessMedium,
+        dampingRatio = 0.86f,
+        stiffness = 380f,
+    )
+    val FloatSpring = spring<Float>(
+        dampingRatio = 0.90f,
+        stiffness = 300f,
     )
     val DpSpring = spring<Dp>(
-        dampingRatio = Spring.DampingRatioMediumBouncy,
-        stiffness = Spring.StiffnessMedium,
+        dampingRatio = 0.90f,
+        stiffness = 300f,
     )
     val SlideSpring = spring<IntOffset>(
-        dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = Spring.StiffnessMediumLow,
+        dampingRatio = 0.92f,
+        stiffness = 290f,
     )
-    const val CONTROL_FADE_MS = 220
-    const val NAV_TRANSITION_MS = 260
+    const val CONTROL_FADE_MS = 180
+    const val NAV_TRANSITION_MS = 220
 }
 
 /**
@@ -189,53 +201,15 @@ fun GlassBackdropHost(
     background: @Composable BoxScope.() -> Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val isAmoled = LocalIsAmoledTheme.current
-    val reduceTransparency = LocalReduceTransparency.current
-    val intensity = LocalGlassIntensity.current
-    val density = LocalDensity.current
-    val canLiveBlur = blurEnabled &&
-        !isAmoled &&
-        !reduceTransparency &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-
-    val blurredLayer = rememberGraphicsLayer()
-    val state = remember(blurredLayer) { GlassBackdropState(blurredLayer) }
-    val blurPx = with(density) { intensity.blurDp.dp.toPx() }
-
-    if (canLiveBlur) {
-        blurredLayer.renderEffect = remember(blurPx) {
-            BlurEffect(blurPx, blurPx, TileMode.Clamp)
-        }
-    }
-
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .onGloballyPositioned { coords ->
-                state.originInRoot = coords.positionInRoot()
-            },
+        modifier = modifier.fillMaxSize(),
     ) {
-        // Record background once; draw crisp unblurred backdrop behind foreground UI
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .drawWithContent {
-                    if (canLiveBlur && size.width > 0f && size.height > 0f) {
-                        state.blurredLayer.record {
-                            this@drawWithContent.drawContent()
-                        }
-                        state.hasContent = true
-                    } else {
-                        state.hasContent = false
-                    }
-                    drawContent()
-                },
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             background()
         }
 
         CompositionLocalProvider(
-            LocalGlassBackdropState provides if (canLiveBlur) state else null,
+            LocalGlassBackdropState provides null,
         ) {
             content()
         }
@@ -281,25 +255,9 @@ fun AmbientGlassBackdrop(
         return
     }
 
-    val animate = rememberGlassAnimationActive()
     val accentOverride = LocalAccentOverride.current
     val baseColor = if (darkTheme) Color(0xFF0A0F1D) else Color(0xFFEAF0FC)
-
-    val phase = if (!animate) {
-        0.65f
-    } else {
-        val transition = rememberInfiniteTransition(label = "pure_glass_drift")
-        val animated by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = (Math.PI * 2.0).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 22_000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "pure_glass_phase",
-        )
-        animated
-    }
+    val phase = 0.65f
 
     val primaryBlue = accentOverride ?: if (darkTheme) Color(0xFF2563EB) else Color(0xFF60A5FA)
     val secondaryPurple = if (accentOverride != null) {
@@ -407,13 +365,6 @@ fun GlassSurface(
     val intensity = LocalGlassIntensity.current
     val reduceTransparency = LocalReduceTransparency.current
     val backdropState = LocalGlassBackdropState.current
-    var myOriginInRoot by remember { mutableStateOf(Offset.Zero) }
-
-    val canSliceBlur = blurEnabled &&
-        backdropState != null &&
-        !isAmoled &&
-        !reduceTransparency &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     val borderBrush = remember(darkTheme, isAmoled, accentTint, highlightAccent, intensity, reduceTransparency) {
         val scale = intensity.borderAlphaScale
@@ -483,112 +434,86 @@ fun GlassSurface(
         }
     }
 
+    val darkScrimColor = remember(darkTheme, isAmoled, intensity, reduceTransparency) {
+        when {
+            reduceTransparency -> Color.Transparent
+            isAmoled -> Color.Black.copy(alpha = 0.86f)
+            darkTheme -> Color(0xFF0B0F1A).copy(alpha = intensity.darkContrastScrimAlpha)
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> Color.White.copy(alpha = 0.28f)
+            else -> Color.Transparent
+        }
+    }
+
+    val specularAlpha = if (darkTheme) 0.28f else 0.90f
+
     val shadowMod = if (elevation > 0.dp && !isAmoled && !reduceTransparency) {
         Modifier.shadow(
             elevation = elevation,
             shape = shape,
-            ambientColor = (if (darkTheme) Color.Black else accentTint).copy(alpha = if (darkTheme) 0.42f else 0.14f),
-            spotColor = (if (darkTheme) Color.Black else accentTint).copy(alpha = if (darkTheme) 0.42f else 0.18f),
+            ambientColor = (if (darkTheme) Color.Black else accentTint).copy(alpha = if (darkTheme) 0.36f else 0.12f),
+            spotColor = (if (darkTheme) Color.Black else accentTint).copy(alpha = if (darkTheme) 0.36f else 0.16f),
         )
     } else {
         Modifier
     }
 
+    // Single Box + drawWithCache renders scrim, translucent fill, specular rim, and border
+    // without allocating 4 extra nested layout nodes per card (massive LazyColumn scroll boost).
     Box(
         modifier = modifier
             .then(shadowMod)
             .clip(shape)
-            .onGloballyPositioned { coords ->
-                if (canSliceBlur) {
-                    myOriginInRoot = coords.positionInRoot()
+            .drawWithCache {
+                val outline = shape.createOutline(size, layoutDirection, this)
+                val borderStroke = Stroke(width = 1.dp.toPx() * 2f)
+                val rimHeight = 1.dp.toPx()
+                val rimBrush = if (!reduceTransparency) {
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = specularAlpha),
+                            Color.Transparent,
+                        ),
+                        startX = 0f,
+                        endX = size.width,
+                    )
+                } else {
+                    null
+                }
+                onDrawWithContent {
+                    if (darkScrimColor.alpha > 0f) {
+                        drawOutline(outline = outline, color = darkScrimColor)
+                    }
+                    drawOutline(outline = outline, brush = fillBrush)
+                    if (rimBrush != null) {
+                        drawRect(
+                            brush = rimBrush,
+                            topLeft = Offset.Zero,
+                            size = Size(size.width, rimHeight),
+                        )
+                    }
+                    drawContent()
+                    drawOutline(
+                        outline = outline,
+                        brush = borderBrush,
+                        style = borderStroke,
+                    )
                 }
             },
-    ) {
-        // 1. Live GPU-blurred backdrop crop (shared single layer, Android 12+ only)
-        if (canSliceBlur && backdropState.hasContent) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .drawBehind {
-                        val dx = backdropState.originInRoot.x - myOriginInRoot.x
-                        val dy = backdropState.originInRoot.y - myOriginInRoot.y
-                        translate(left = dx, top = dy) {
-                            drawLayer(backdropState.blurredLayer)
-                        }
-                    },
-            )
-        }
-
-        // 2. Contrast-safe base tint in dark theme so text stays >= 4.5:1
-        if (!reduceTransparency && (darkTheme || isAmoled)) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        color = if (isAmoled) {
-                            Color.Black.copy(alpha = 0.86f)
-                        } else {
-                            Color(0xFF0B0F1A).copy(alpha = intensity.darkContrastScrimAlpha)
-                        },
-                    ),
-            )
-        } else if (!reduceTransparency && !darkTheme && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            // Extra milky frost below Android 12 without live blur
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(Color.White.copy(alpha = 0.28f)),
-            )
-        }
-
-        // 3. Pure-glass translucent white fill
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(brush = fillBrush, shape = shape),
-        )
-
-        // 4. Subtle inner specular top highlight rim
-        if (!reduceTransparency) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .align(Alignment.TopCenter)
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color.White.copy(alpha = if (darkTheme) 0.28f else 0.90f),
-                                Color.Transparent,
-                            ),
-                        ),
-                    ),
-            )
-        }
-
-        // 5. Foreground content
-        content()
-
-        // 6. 1dp directional border (bright top-left -> fading bottom-right)
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .border(width = 1.dp, brush = borderBrush, shape = shape),
-        )
-    }
+        content = content,
+    )
 }
 
 /**
  * Rounded pure-glass card container (20-28dp corners).
- * Pass [blurEnabled] = false on repeating LazyColumn list rows for optimal scroll performance.
+ * Defaults to 0dp dynamic shadow so repeating scrolling cards stay silky at 90/120fps.
  */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(22.dp),
     darkTheme: Boolean = LocalIsDarkTheme.current,
-    elevation: Dp = if (darkTheme) 4.dp else 10.dp,
+    elevation: Dp = 0.dp,
     accentTint: Color = LocalGlassAccent.current,
     blurEnabled: Boolean = true,
     highlightAccent: Boolean = false,

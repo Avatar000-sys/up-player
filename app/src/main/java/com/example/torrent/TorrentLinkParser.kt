@@ -33,7 +33,13 @@ object TorrentLinkParser {
     private const val BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 
     fun parse(rawInput: String): TorrentSource {
-        val trimmed = rawInput.trim().trim('"', '\'')
+        val trimmed = rawInput
+            .trim()
+            .trim('"', '\'')
+            .replace("&amp;", "&", ignoreCase = true)
+            .replace("\r", "")
+            .replace("\n", "")
+            .trim()
         if (trimmed.isEmpty()) {
             return TorrentSource.Invalid("Paste a magnet link, .torrent URL, or info-hash.")
         }

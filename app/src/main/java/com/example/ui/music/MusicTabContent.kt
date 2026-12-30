@@ -82,7 +82,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -104,6 +105,7 @@ import com.example.player.MusicSortOption
 import com.example.player.TimeFormatter
 import com.example.ui.theme.BreathingLogoHalo
 import com.example.ui.theme.GlassCard
+import com.example.ui.theme.rememberCachedBitmap
 import com.example.ui.theme.GlassCircleSurface
 import com.example.ui.theme.GlassDialog
 import com.example.ui.theme.glassMenuContainerColor
@@ -654,6 +656,7 @@ fun MusicTabContent(
                     itemsIndexed(
                         items = filteredTracks,
                         key = { _, track -> track.uri },
+                        contentType = { _, _ -> "music_track_row" },
                     ) { index, track ->
                         val isCurrent = playerState.currentTrack?.uri == track.uri &&
                             playerState.isAudioSessionActive
@@ -733,6 +736,7 @@ fun MusicTabContent(
                         itemsIndexed(
                             items = albumTracks,
                             key = { _, track -> "album_${selectedAlbum.key}_${track.uri}" },
+                            contentType = { _, _ -> "music_track_row" },
                         ) { index, track ->
                             val isCurrent = playerState.currentTrack?.uri == track.uri &&
                                 playerState.isAudioSessionActive
@@ -813,6 +817,7 @@ fun MusicTabContent(
                             itemsIndexed(
                                 items = albums,
                                 key = { _, album -> "album_card_${album.key}" },
+                                contentType = { _, _ -> "music_album_card" },
                             ) { index, album ->
                                 val shape = when {
                                     albums.size == 1 -> RoundedCornerShape(22.dp)
@@ -929,6 +934,7 @@ fun MusicTabContent(
                             itemsIndexed(
                                 items = libTracks,
                                 key = { _, track -> "lib_${activeLib}_${track.uri}" },
+                                contentType = { _, _ -> "music_track_row" },
                             ) { index, track ->
                                 val isCurrent = playerState.currentTrack?.uri == track.uri &&
                                     playerState.isAudioSessionActive
@@ -1051,6 +1057,7 @@ fun MusicTabContent(
                             itemsIndexed(
                                 items = playlists,
                                 key = { _, playlist -> "lib_playlist_${playlist.id}" },
+                                contentType = { _, _ -> "music_playlist_card" },
                             ) { index, playlist ->
                                 val memberCount = playlistMemberships[playlist.id].orEmpty().size
                                 val countText = if (memberCount == 1) {
@@ -1581,15 +1588,7 @@ private fun MusicTrackRow(
 ) {
     val haptic = LocalHapticFeedback.current
     var menuExpanded by remember { mutableStateOf(false) }
-    val artBitmap = remember(track.albumArtPath) {
-        val path = track.albumArtPath ?: return@remember null
-        val file = File(path)
-        if (file.exists()) {
-            runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
-        } else {
-            null
-        }
-    }
+    val artBitmap = rememberCachedBitmap(track.albumArtPath, maxDimPx = 144)
     val artCd = stringResource(R.string.cd_album_art, track.title)
 
     Row(
@@ -1843,18 +1842,41 @@ fun EqualizerPulse(
         horizontalArrangement = Arrangement.spacedBy(2.5.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
-        listOf(
-            if (reduceMotion) 0.55f else h1,
-            if (reduceMotion) 0.95f else h2,
-            if (reduceMotion) 0.65f else h3,
-        ).forEach { frac ->
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height((16 * frac).dp)
-                    .clip(CircleShape)
-                    .background(color),
-            )
-        }
+        val bar1 = if (reduceMotion) 0.55f else h1
+        val bar2 = if (reduceMotion) 0.95f else h2
+        val bar3 = if (reduceMotion) 0.65f else h3
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(16.dp)
+                .graphicsLayer {
+                    transformOrigin = TransformOrigin(0.5f, 1f)
+                    scaleY = bar1
+                }
+                .clip(CircleShape)
+                .background(color),
+        )
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(16.dp)
+                .graphicsLayer {
+                    transformOrigin = TransformOrigin(0.5f, 1f)
+                    scaleY = bar2
+                }
+                .clip(CircleShape)
+                .background(color),
+        )
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(16.dp)
+                .graphicsLayer {
+                    transformOrigin = TransformOrigin(0.5f, 1f)
+                    scaleY = bar3
+                }
+                .clip(CircleShape)
+                .background(color),
+        )
     }
 }

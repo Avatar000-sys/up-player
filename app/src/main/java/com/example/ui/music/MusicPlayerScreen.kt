@@ -136,6 +136,7 @@ import com.example.ui.theme.PlayerOnControlMuted
 import com.example.ui.theme.PlayerScrubberTrack
 import com.example.ui.theme.rememberAnimatedArtworkPalette
 import com.example.ui.theme.rememberArtworkBackdrop
+import com.example.ui.theme.rememberCachedBitmap
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -166,15 +167,7 @@ fun MusicPlayerScreen(
     var artDragOffsetX by remember { mutableFloatStateOf(0f) }
 
     val track = state.currentTrack
-    val artBitmap = remember(track?.albumArtPath) {
-        val path = track?.albumArtPath ?: return@remember null
-        val file = File(path)
-        if (file.exists()) {
-            runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
-        } else {
-            null
-        }
-    }
+    val artBitmap = rememberCachedBitmap(track?.albumArtPath, maxDimPx = 512)
 
     val audioBands by AudioVisualizerProcessor.bands.collectAsStateWithLifecycle()
     val accentOverride = LocalAccentOverride.current

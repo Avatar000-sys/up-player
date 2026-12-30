@@ -515,6 +515,7 @@ fun StreamsTabContent(
                 itemsIndexed(
                     items = playlists,
                     key = { _, pl -> "pl_${pl.id}" },
+                    contentType = { _, _ -> "iptv_playlist_row" },
                 ) { idx, playlist ->
                     val isSelected = selectedPlaylistId == playlist.id
                     GlassCard(
@@ -753,6 +754,7 @@ fun StreamsTabContent(
                 itemsIndexed(
                     items = filteredStreams,
                     key = { _, item -> "st_${item.id}" },
+                    contentType = { _, _ -> "stream_channel_row" },
                 ) { index, item ->
                     StreamChannelRow(
                         item = item,

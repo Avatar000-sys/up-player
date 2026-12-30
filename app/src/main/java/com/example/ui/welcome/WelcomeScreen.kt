@@ -110,6 +110,7 @@ import com.example.player.TimeFormatter
 import com.example.ui.theme.AmbientGlassBackdrop
 import com.example.ui.theme.BreathingLogoHalo
 import com.example.ui.theme.GlassBackdropHost
+import com.example.ui.theme.rememberCachedBitmap
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GlassCircleSurface
 import com.example.ui.theme.GlassDialog
@@ -804,6 +805,7 @@ fun VideoTabContent(
                     itemsIndexed(
                         items = filteredVideos,
                         key = { _, video -> video.uri },
+                        contentType = { _, _ -> "video_row" },
                     ) { index, video ->
                         val shape = when {
                             filteredVideos.size == 1 -> RoundedCornerShape(22.dp)
@@ -1125,15 +1127,7 @@ private fun RecentVideoRow(
 ) {
     val haptic = LocalHapticFeedback.current
     var menuExpanded by remember { mutableStateOf(false) }
-    val bitmap = remember(video.thumbnailPath) {
-        val path = video.thumbnailPath ?: return@remember null
-        val file = File(path)
-        if (file.exists()) {
-            runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
-        } else {
-            null
-        }
-    }
+    val bitmap = rememberCachedBitmap(video.thumbnailPath, maxDimPx = 240)
 
     val durationText = if (video.durationMs > 0L) {
         TimeFormatter.formatDuration(video.durationMs)

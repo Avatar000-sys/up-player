@@ -402,6 +402,7 @@ internal fun LazyListScope.torrentSectionItems(
         itemsIndexed(
             items = uiState.downloads,
             key = { _, item -> "tor_${item.id}" },
+            contentType = { _, _ -> "torrent_card" },
         ) { index, entity ->
             val mediaFiles = remember(entity.mediaFilesJson) {
                 torrentRepository.decodeMediaFiles(entity)

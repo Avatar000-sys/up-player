@@ -13,6 +13,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
+import android.view.Display
+import android.hardware.display.DisplayManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -20,6 +22,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -45,6 +48,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -124,6 +129,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        enableHighRefreshRate()
 
         ContextCompat.registerReceiver(
             this,
@@ -153,7 +159,6 @@ class MainActivity : ComponentActivity() {
                 val navDuration = if (reduceMotion) 0 else GlassMotion.NAV_TRANSITION_MS
                 val navController = rememberNavController()
                 val loadedSettings by settingsViewModel.loadedSettings.collectAsStateWithLifecycle()
-                val playerState by playerViewModel.uiState.collectAsStateWithLifecycle()
                 var selectedTab by rememberSaveable { mutableStateOf(HomeTab.VIDEO) }
                 var showFirstScanDialog by rememberSaveable { mutableStateOf(false) }
                 var firstScanChecked by rememberSaveable { mutableStateOf(false) }
@@ -207,9 +212,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                LaunchedEffect(playerState.isPlaying, playerState.videoWidth, playerState.videoHeight, isInPipMode) {
+                // Collect only PiP-relevant video fields while in PiP mode so the root NavHost never
+                // recomposes on playback position ticks.
+                LaunchedEffect(isInPipMode) {
                     if (isInPipMode) {
-                        updatePipParams()
+                        playerViewModel.uiState
+                            .map { Triple(it.isPlaying, it.videoWidth, it.videoHeight) }
+                            .distinctUntilChanged()
+                            .collect { updatePipParams() }
                     }
                 }
 
@@ -352,22 +362,22 @@ class MainActivity : ComponentActivity() {
                     navController = navController,
                     startDestination = MarqueeRoute.Welcome,
                     enterTransition = {
-                        fadeIn(tween(navDuration)) +
-                            slideInHorizontally(tween(navDuration)) { it / 14 } +
-                            scaleIn(tween(navDuration), initialScale = 0.97f)
+                        fadeIn(tween(navDuration, easing = FastOutSlowInEasing)) +
+                            slideInHorizontally(tween(navDuration, easing = FastOutSlowInEasing)) { it / 16 } +
+                            scaleIn(tween(navDuration, easing = FastOutSlowInEasing), initialScale = 0.98f)
                     },
                     exitTransition = {
-                        fadeOut(tween(navDuration)) +
-                            slideOutHorizontally(tween(navDuration)) { -it / 18 }
+                        fadeOut(tween(navDuration, easing = FastOutSlowInEasing)) +
+                            slideOutHorizontally(tween(navDuration, easing = FastOutSlowInEasing)) { -it / 20 }
                     },
                     popEnterTransition = {
-                        fadeIn(tween(navDuration)) +
-                            slideInHorizontally(tween(navDuration)) { -it / 18 } +
-                            scaleIn(tween(navDuration), initialScale = 0.98f)
+                        fadeIn(tween(navDuration, easing = FastOutSlowInEasing)) +
+                            slideInHorizontally(tween(navDuration, easing = FastOutSlowInEasing)) { -it / 20 } +
+                            scaleIn(tween(navDuration, easing = FastOutSlowInEasing), initialScale = 0.985f)
                     },
                     popExitTransition = {
-                        fadeOut(tween(navDuration)) +
-                            slideOutHorizontally(tween(navDuration)) { it / 14 }
+                        fadeOut(tween(navDuration, easing = FastOutSlowInEasing)) +
+                            slideOutHorizontally(tween(navDuration, easing = FastOutSlowInEasing)) { it / 16 }
                     },
                 ) {
                     composable<MarqueeRoute.Welcome> {
@@ -668,6 +678,26 @@ class MainActivity : ComponentActivity() {
         if (isInPictureInPictureMode) {
             runCatching {
                 setPictureInPictureParams(buildPipParams())
+            }
+        }
+    }
+
+    private fun enableHighRefreshRate() {
+        runCatching {
+            val dm = getSystemService(DisplayManager::class.java) ?: return
+            val defaultDisplay = dm.getDisplay(Display.DEFAULT_DISPLAY) ?: return
+            val currentMode = defaultDisplay.mode
+            val bestMode = defaultDisplay.supportedModes
+                .filter {
+                    it.physicalWidth == currentMode.physicalWidth &&
+                        it.physicalHeight == currentMode.physicalHeight
+                }
+                .maxByOrNull { it.refreshRate }
+                ?: return
+            if (bestMode.modeId != currentMode.modeId && bestMode.refreshRate > currentMode.refreshRate) {
+                val attrs = window.attributes
+                attrs.preferredDisplayModeId = bestMode.modeId
+                window.attributes = attrs
             }
         }
     }

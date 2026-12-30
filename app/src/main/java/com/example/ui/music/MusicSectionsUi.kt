@@ -54,6 +54,7 @@ import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GlassCircleSurface
 import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.theme.MarqueeAccent
+import com.example.ui.theme.rememberCachedBitmap
 import java.io.File
 
 @Composable
@@ -147,15 +148,7 @@ internal fun MusicAlbumCard(
     shape: RoundedCornerShape,
     onClick: () -> Unit,
 ) {
-    val artBitmap = remember(album.artworkPath) {
-        val path = album.artworkPath ?: return@remember null
-        val file = File(path)
-        if (file.exists()) {
-            runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
-        } else {
-            null
-        }
-    }
+    val artBitmap = rememberCachedBitmap(album.artworkPath, maxDimPx = 160)
     val countText = if (album.trackCount == 1) {
         stringResource(R.string.music_song_count_one)
     } else {
@@ -359,15 +352,7 @@ internal fun MusicDetailHeaderCard(
     onRename: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
 ) {
-    val artBitmap = remember(artworkPath) {
-        val path = artworkPath ?: return@remember null
-        val file = File(path)
-        if (file.exists()) {
-            runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
-        } else {
-            null
-        }
-    }
+    val artBitmap = rememberCachedBitmap(artworkPath, maxDimPx = 192)
 
     GlassCard(
         modifier = Modifier.fillMaxWidth(),

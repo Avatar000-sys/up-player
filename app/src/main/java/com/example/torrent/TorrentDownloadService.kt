@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
@@ -45,6 +46,9 @@ import org.libtorrent4j.alerts.AlertType
 import org.libtorrent4j.alerts.MetadataReceivedAlert
 import org.libtorrent4j.alerts.TorrentErrorAlert
 import org.libtorrent4j.alerts.TorrentFinishedAlert
+import org.libtorrent4j.alerts.TrackerErrorAlert
+import org.libtorrent4j.swig.alert
+import org.libtorrent4j.swig.error_code
 import org.libtorrent4j.swig.settings_pack
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -64,6 +68,8 @@ class TorrentDownloadService : Service() {
 
     private val handlesById = ConcurrentHashMap<Long, TorrentHandle>()
     private val idByInfoHash = ConcurrentHashMap<String, Long>()
+    private val idBySavePath = ConcurrentHashMap<String, Long>()
+    private val pendingStartIds = ConcurrentHashMap.newKeySet<Long>()
     private val completedIds = ConcurrentHashMap.newKeySet<Long>()
 
     private val appContainer by lazy { (application as MarqueeApp).container }
@@ -93,14 +99,24 @@ class TorrentDownloadService : Service() {
             )
         )
 
+        if (torrentId > 0L && (action == ACTION_START_TORRENT || action == ACTION_RESUME_TORRENT)) {
+            pendingStartIds.add(torrentId)
+        }
+
         serviceScope.launch {
-            when (action) {
-                ACTION_START_TORRENT -> if (torrentId > 0L) handleStartTorrent(torrentId)
-                ACTION_PAUSE_TORRENT -> if (torrentId > 0L) handlePauseTorrent(torrentId)
-                ACTION_RESUME_TORRENT -> if (torrentId > 0L) handleResumeTorrent(torrentId)
-                ACTION_REMOVE_TORRENT -> if (torrentId > 0L) {
-                    val deleteFiles = intent.getBooleanExtra(EXTRA_DELETE_FILES, false)
-                    handleRemoveTorrent(torrentId, deleteFiles)
+            try {
+                when (action) {
+                    ACTION_START_TORRENT -> if (torrentId > 0L) handleStartTorrent(torrentId)
+                    ACTION_PAUSE_TORRENT -> if (torrentId > 0L) handlePauseTorrent(torrentId)
+                    ACTION_RESUME_TORRENT -> if (torrentId > 0L) handleResumeTorrent(torrentId)
+                    ACTION_REMOVE_TORRENT -> if (torrentId > 0L) {
+                        val deleteFiles = intent.getBooleanExtra(EXTRA_DELETE_FILES, false)
+                        handleRemoveTorrent(torrentId, deleteFiles)
+                    }
+                }
+            } finally {
+                if (torrentId > 0L) {
+                    pendingStartIds.remove(torrentId)
                 }
             }
             ensurePollingLoop()
@@ -119,22 +135,63 @@ class TorrentDownloadService : Service() {
             pack.setBoolean(settings_pack.bool_types.enable_lsd.swigValue(), true)
             pack.setBoolean(settings_pack.bool_types.enable_upnp.swigValue(), true)
             pack.setBoolean(settings_pack.bool_types.enable_natpmp.swigValue(), true)
+            pack.setBoolean(settings_pack.bool_types.anonymous_mode.swigValue(), false)
+            pack.setBoolean(settings_pack.bool_types.announce_to_all_trackers.swigValue(), true)
+            pack.setBoolean(settings_pack.bool_types.announce_to_all_tiers.swigValue(), true)
+            pack.setString(
+                settings_pack.string_types.listen_interfaces.swigValue(),
+                "0.0.0.0:0,[::]:0",
+            )
             pack.setString(
                 settings_pack.string_types.dht_bootstrap_nodes.swigValue(),
                 DEFAULT_DHT_ROUTERS,
             )
-            pack.setInteger(settings_pack.int_types.alert_queue_size.swigValue(), 2000)
+            pack.setInteger(settings_pack.int_types.alert_queue_size.swigValue(), 4000)
+            pack.setInteger(settings_pack.int_types.active_downloads.swigValue(), 5)
+            pack.setInteger(settings_pack.int_types.active_seeds.swigValue(), 0)
+            pack.setInteger(settings_pack.int_types.connections_limit.swigValue(), 200)
+            pack.setInteger(
+                settings_pack.int_types.alert_mask.swigValue(),
+                alert.error_notification
+                    .or_(alert.status_notification)
+                    .or_(alert.tracker_notification)
+                    .or_(alert.dht_notification)
+                    .or_(alert.peer_notification)
+                    .or_(alert.storage_notification)
+                    .to_int(),
+            )
+
+            val sessionParams = SessionParams(pack)
+            runCatching { sessionParams.setPosixDiskIO() }
 
             val manager = SessionManager()
             manager.addListener(createAlertListener())
-            manager.start(SessionParams(pack))
+            manager.start(sessionParams)
+            if (!manager.isDhtRunning) {
+                runCatching { manager.startDht() }
+            }
+            Log.d(TAG, "libtorrent4j session started; dhtRunning=${manager.isDhtRunning}")
             sessionManager = manager
             manager
         } catch (t: Throwable) {
+            Log.e(TAG, "Failed to initialize libtorrent4j session", t)
             nativeInitError = t.message?.takeIf { it.isNotBlank() }
                 ?: "Torrent engine unavailable on this device."
             null
         }
+    }
+
+    private fun resolveTorrentId(handle: TorrentHandle?): Long? {
+        if (handle == null || !handle.isValid) return null
+        val savePathKey = runCatching { File(handle.savePath()).canonicalPath }.getOrNull()
+        if (!savePathKey.isNullOrBlank()) {
+            idBySavePath[savePathKey]?.let { return it }
+        }
+        val hashHex = runCatching { handle.infoHash()?.toHex()?.lowercase() }.getOrNull()
+        if (!hashHex.isNullOrBlank() && hashHex.any { it != '0' }) {
+            idByInfoHash[hashHex]?.let { return it }
+        }
+        return null
     }
 
     private fun createAlertListener(): AlertListener = object : AlertListener {
@@ -143,50 +200,51 @@ class TorrentDownloadService : Service() {
             AlertType.METADATA_RECEIVED.swig(),
             AlertType.TORRENT_FINISHED.swig(),
             AlertType.TORRENT_ERROR.swig(),
+            AlertType.TRACKER_ERROR.swig(),
         )
 
         override fun alert(alert: Alert<*>?) {
             when (alert) {
                 is AddTorrentAlert -> {
                     val handle = alert.handle()
-                    if (handle != null && handle.isValid) {
-                        val hash = handle.infoHash()?.toHex()?.lowercase()
-                        val id = hash?.let { idByInfoHash[it] }
-                        if (id != null) {
-                            handlesById[id] = handle
+                    val id = resolveTorrentId(handle)
+                    if (id != null && handle != null && handle.isValid) {
+                        handlesById[id] = handle
+                        runCatching {
+                            handle.resume()
+                            handle.forceReannounce()
                         }
+                        serviceScope.launch { updateFromHandle(id, handle) }
                     }
                 }
                 is MetadataReceivedAlert -> {
                     val handle = alert.handle()
-                    if (handle != null && handle.isValid) {
-                        val hash = handle.infoHash()?.toHex()?.lowercase()
-                        val id = hash?.let { idByInfoHash[it] }
-                        if (id != null) {
-                            handlesById[id] = handle
-                            serviceScope.launch { updateFromHandle(id, handle) }
-                        }
+                    val id = resolveTorrentId(handle)
+                    if (id != null && handle != null && handle.isValid) {
+                        handlesById[id] = handle
+                        Log.d(TAG, "Metadata received for torrent id=$id name=${runCatching { handle.getName() }.getOrNull()}")
+                        serviceScope.launch { updateFromHandle(id, handle) }
                     }
                 }
                 is TorrentFinishedAlert -> {
                     val handle = alert.handle()
-                    if (handle != null && handle.isValid) {
-                        val hash = handle.infoHash()?.toHex()?.lowercase()
-                        val id = hash?.let { idByInfoHash[it] }
-                        if (id != null) {
-                            serviceScope.launch { handleCompleted(id, handle) }
-                        }
+                    val id = resolveTorrentId(handle)
+                    if (id != null && handle != null && handle.isValid) {
+                        serviceScope.launch { handleCompleted(id, handle) }
                     }
                 }
                 is TorrentErrorAlert -> {
                     val handle = alert.handle()
-                    val hash = if (handle != null && handle.isValid) handle.infoHash()?.toHex()?.lowercase() else null
-                    val id = hash?.let { idByInfoHash[it] }
+                    val id = resolveTorrentId(handle)
+                    val msg = alert.error()?.getMessage()?.takeIf { it.isNotBlank() }
+                        ?: "Download error occurred."
+                    Log.w(TAG, "Torrent error id=$id: $msg")
                     if (id != null) {
-                        val msg = alert.error()?.getMessage()?.takeIf { it.isNotBlank() }
-                            ?: "Download error occurred."
                         serviceScope.launch { markError(id, msg) }
                     }
+                }
+                is TrackerErrorAlert -> {
+                    Log.d(TAG, "Tracker error: ${alert.error()?.getMessage()}")
                 }
             }
         }
@@ -194,8 +252,16 @@ class TorrentDownloadService : Service() {
 
     private suspend fun handleStartTorrent(id: Long) {
         val entity = appContainer.torrentDao.getById(id) ?: return
-        if (handlesById[id]?.isValid == true) {
-            handlesById[id]?.resume()
+        completedIds.remove(id)
+
+        val existingHandle = handlesById[id]
+        if (existingHandle != null && existingHandle.isValid) {
+            runCatching {
+                existingHandle.setFlags(TorrentFlags.AUTO_MANAGED)
+                existingHandle.resume()
+                existingHandle.forceReannounce()
+            }
+            updateFromHandle(id, existingHandle)
             return
         }
 
@@ -206,59 +272,68 @@ class TorrentDownloadService : Service() {
         }
 
         val saveDir = File(entity.saveDirPath).apply { mkdirs() }
+        val canonicalSavePath = runCatching { saveDir.canonicalPath }.getOrDefault(saveDir.absolutePath)
+        idBySavePath[canonicalSavePath] = id
+        entity.infoHash?.lowercase()?.takeIf { it.isNotBlank() }?.let { idByInfoHash[it] = id }
+
         val dao = appContainer.torrentDao
+        dao.upsert(
+            entity.copy(
+                status = TorrentStatus.FETCHING_METADATA.name,
+                errorMessage = null,
+                updatedAt = System.currentTimeMillis(),
+            )
+        )
 
         when (entity.parsedSourceType) {
             TorrentSourceType.MAGNET -> {
-                dao.upsert(
-                    entity.copy(
-                        status = TorrentStatus.FETCHING_METADATA.name,
-                        errorMessage = null,
-                        updatedAt = System.currentTimeMillis(),
-                    )
-                )
                 try {
                     val params = AddTorrentParams.parseMagnetUri(entity.sourceUri)
                     params.setSavePath(saveDir.absolutePath)
-                    val clearedFlags = params.getFlags()
+                    val activeFlags = params.getFlags()
                         .and_(TorrentFlags.PAUSED.inv())
+                        .and_(TorrentFlags.STOP_WHEN_READY.inv())
                         .or_(TorrentFlags.AUTO_MANAGED)
-                    params.setFlags(clearedFlags)
+                    params.setFlags(activeFlags)
+
                     val hashHex = entity.infoHash?.lowercase()
                         ?: params.getInfoHashes()?.getBest()?.toHex()?.lowercase()
-                    if (!hashHex.isNullOrBlank()) {
+                    if (!hashHex.isNullOrBlank() && hashHex.any { it != '0' }) {
                         idByInfoHash[hashHex] = id
                     }
-                    val ec = org.libtorrent4j.swig.error_code()
+
+                    val ec = error_code()
                     val swigHandle = session.swig().add_torrent(params.swig(), ec)
                     if (ec.value() != 0) {
-                        markError(id, ec.message()?.takeIf { it.isNotBlank() } ?: "Could not start magnet torrent.")
+                        val errMsg = ec.message()?.takeIf { it.isNotBlank() } ?: "Could not start magnet torrent."
+                        Log.e(TAG, "add_torrent magnet failed id=$id: $errMsg")
+                        markError(id, errMsg)
                         return
                     }
                     val wrapped = TorrentHandle(swigHandle)
                     if (wrapped.isValid) {
                         handlesById[id] = wrapped
-                        val liveHash = wrapped.infoHash()?.toHex()?.lowercase()
-                        if (!liveHash.isNullOrBlank()) {
+                        val liveHash = runCatching { wrapped.infoHash()?.toHex()?.lowercase() }.getOrNull()
+                        if (!liveHash.isNullOrBlank() && liveHash.any { it != '0' }) {
                             idByInfoHash[liveHash] = id
                         }
+                        runCatching {
+                            wrapped.setFlags(TorrentFlags.AUTO_MANAGED)
+                            wrapped.resume()
+                            wrapped.forceReannounce()
+                        }
+                        Log.d(TAG, "Magnet added id=$id hash=$liveHash dhtNodes=${session.dhtNodes()}")
                         updateFromHandle(id, wrapped)
                     } else {
                         markError(id, "Could not start magnet torrent.")
                     }
                 } catch (t: Throwable) {
+                    Log.e(TAG, "Invalid magnet or libtorrent exception id=$id", t)
                     markError(id, t.message?.takeIf { it.isNotBlank() } ?: "Invalid magnet link.")
                 }
             }
 
             TorrentSourceType.REMOTE_URL -> {
-                dao.upsert(
-                    entity.copy(
-                        status = TorrentStatus.FETCHING_METADATA.name,
-                        errorMessage = null,
-                        updatedAt = System.currentTimeMillis(),
-                    )
-                )
                 val bytes = try {
                     fetchRemoteTorrentBytes(entity.sourceUri)
                 } catch (t: Throwable) {
@@ -273,13 +348,6 @@ class TorrentDownloadService : Service() {
             }
 
             TorrentSourceType.LOCAL_FILE -> {
-                dao.upsert(
-                    entity.copy(
-                        status = TorrentStatus.FETCHING_METADATA.name,
-                        errorMessage = null,
-                        updatedAt = System.currentTimeMillis(),
-                    )
-                )
                 val bytes = try {
                     readLocalTorrentBytes(entity.sourceUri)
                 } catch (t: Throwable) {
@@ -304,11 +372,16 @@ class TorrentDownloadService : Service() {
     ) {
         try {
             val torrentInfo = TorrentInfo.bdecode(bytes)
-            val hashHex = torrentInfo.infoHash()?.toHex()?.lowercase()
-            if (!hashHex.isNullOrBlank()) {
+            if (!torrentInfo.isValid) {
+                markError(id, "Invalid .torrent metadata.")
+                return
+            }
+            val hashHex = runCatching { torrentInfo.infoHash()?.toHex()?.lowercase() }.getOrNull()
+            if (!hashHex.isNullOrBlank() && hashHex.any { it != '0' }) {
                 idByInfoHash[hashHex] = id
             }
-            val torrentName = torrentInfo.name()?.takeIf { it.isNotBlank() } ?: entity.title
+            val torrentName = runCatching { torrentInfo.name() }.getOrNull()
+                ?.takeIf { it.isNotBlank() } ?: entity.title
             appContainer.torrentDao.upsert(
                 entity.copy(
                     title = torrentName,
@@ -319,14 +392,40 @@ class TorrentDownloadService : Service() {
                     updatedAt = System.currentTimeMillis(),
                 )
             )
-            session.download(torrentInfo, saveDir)
-            val sha1 = torrentInfo.infoHash()
-            val handle = if (sha1 != null) session.find(sha1) else null
-            if (handle != null && handle.isValid) {
-                handlesById[id] = handle
-                updateFromHandle(id, handle)
+
+            // Add synchronously so the handle is immediately registered (avoids async_add_torrent race).
+            val params = AddTorrentParams()
+            params.setTorrentInfo(torrentInfo)
+            params.setSavePath(saveDir.absolutePath)
+            val activeFlags = params.getFlags()
+                .and_(TorrentFlags.PAUSED.inv())
+                .and_(TorrentFlags.STOP_WHEN_READY.inv())
+                .or_(TorrentFlags.AUTO_MANAGED)
+            params.setFlags(activeFlags)
+
+            val ec = error_code()
+            val swigHandle = session.swig().add_torrent(params.swig(), ec)
+            if (ec.value() != 0) {
+                val errMsg = ec.message()?.takeIf { it.isNotBlank() } ?: "Could not add .torrent file."
+                Log.e(TAG, "add_torrent file failed id=$id: $errMsg")
+                markError(id, errMsg)
+                return
+            }
+            val wrapped = TorrentHandle(swigHandle)
+            if (wrapped.isValid) {
+                handlesById[id] = wrapped
+                runCatching {
+                    wrapped.setFlags(TorrentFlags.AUTO_MANAGED)
+                    wrapped.resume()
+                    wrapped.forceReannounce()
+                }
+                Log.d(TAG, "Torrent file added id=$id name=$torrentName")
+                updateFromHandle(id, wrapped)
+            } else {
+                markError(id, "Could not start .torrent download.")
             }
         } catch (t: Throwable) {
+            Log.e(TAG, "Failed to parse .torrent file id=$id", t)
             markError(id, t.message?.takeIf { it.isNotBlank() } ?: "Failed to parse .torrent file.")
         }
     }
@@ -334,8 +433,10 @@ class TorrentDownloadService : Service() {
     private suspend fun handlePauseTorrent(id: Long) {
         handlesById[id]?.let { handle ->
             if (handle.isValid) {
-                handle.unsetFlags(TorrentFlags.AUTO_MANAGED)
-                handle.pause()
+                runCatching {
+                    handle.unsetFlags(TorrentFlags.AUTO_MANAGED)
+                    handle.pause()
+                }
             }
         }
         val entity = appContainer.torrentDao.getById(id) ?: return
@@ -352,10 +453,14 @@ class TorrentDownloadService : Service() {
     }
 
     private suspend fun handleResumeTorrent(id: Long) {
+        completedIds.remove(id)
         val handle = handlesById[id]
         if (handle != null && handle.isValid) {
-            handle.setFlags(TorrentFlags.AUTO_MANAGED)
-            handle.resume()
+            runCatching {
+                handle.setFlags(TorrentFlags.AUTO_MANAGED)
+                handle.resume()
+                handle.forceReannounce()
+            }
             updateFromHandle(id, handle)
         } else {
             handleStartTorrent(id)
@@ -366,6 +471,9 @@ class TorrentDownloadService : Service() {
         val entity = appContainer.torrentDao.getById(id)
         val handle = handlesById.remove(id)
         entity?.infoHash?.lowercase()?.let { idByInfoHash.remove(it) }
+        entity?.saveDirPath?.let { path ->
+            runCatching { File(path).canonicalPath }.getOrNull()?.let { idBySavePath.remove(it) }
+        }
         completedIds.remove(id)
 
         if (handle != null && handle.isValid) {
@@ -388,7 +496,18 @@ class TorrentDownloadService : Service() {
     private fun ensurePollingLoop() {
         if (pollJob?.isActive == true) return
         pollJob = serviceScope.launch {
+            var tick = 0
             while (isActive) {
+                if (tick % 5 == 0) {
+                    sessionManager?.let { mgr ->
+                        if (mgr.isRunning && !mgr.isDhtRunning) {
+                            runCatching { mgr.startDht() }
+                        }
+                        runCatching { mgr.postDhtStats() }
+                    }
+                }
+                tick++
+
                 var activeCount = 0
                 var notificationEntity: TorrentDownloadEntity? = null
 
@@ -407,7 +526,16 @@ class TorrentDownloadService : Service() {
                 notificationEntity?.let { active ->
                     val pct = (active.progress * 100f).toInt().coerceIn(0, 100)
                     val text = when (active.parsedStatus) {
-                        TorrentStatus.FETCHING_METADATA -> getString(R.string.torrent_status_metadata)
+                        TorrentStatus.FETCHING_METADATA -> {
+                            val dhtNodes = sessionManager?.dhtNodes() ?: 0L
+                            if (active.peers > 0) {
+                                "${getString(R.string.torrent_status_metadata)} (${active.peers} peers)"
+                            } else if (dhtNodes > 0L) {
+                                "${getString(R.string.torrent_status_metadata)} (DHT $dhtNodes)"
+                            } else {
+                                getString(R.string.torrent_status_metadata)
+                            }
+                        }
                         TorrentStatus.DOWNLOADING -> {
                             val speed = TorrentLinkParser.formatSpeed(active.downloadSpeedBps)
                             val eta = TorrentLinkParser.formatEta(active.remainingBytes, active.downloadSpeedBps)
@@ -415,7 +543,7 @@ class TorrentDownloadService : Service() {
                         }
                         else -> active.parsedStatus.name
                     }
-                    notificationManager.notify(
+                    safeNotify(
                         NOTIFICATION_ID,
                         buildNotification(
                             title = active.title,
@@ -428,7 +556,7 @@ class TorrentDownloadService : Service() {
                     )
                 }
 
-                if (activeCount == 0 && handlesById.none { it.value.isValid && !completedIds.contains(it.key) }) {
+                if (activeCount == 0 && pendingStartIds.isEmpty()) {
                     maybeStopIfIdle()
                     break
                 }
@@ -459,8 +587,15 @@ class TorrentDownloadService : Service() {
             entity.title
         }
 
+        val errCode = runCatching { ltStatus.errorCode() }.getOrNull()
+        if (errCode != null && errCode.value != 0) {
+            val msg = errCode.getMessage()?.takeIf { it.isNotBlank() } ?: "Download error occurred."
+            markError(id, msg)
+            return appContainer.torrentDao.getById(id)
+        }
+
         val mappedStatus = when {
-            ltStatus.isFinished || ltStatus.isSeeding || progress >= 0.9999f && totalWanted > 0L ->
+            ltStatus.isFinished || ltStatus.isSeeding || (progress >= 0.9999f && totalWanted > 0L) ->
                 TorrentStatus.COMPLETED
             isPaused -> TorrentStatus.PAUSED
             !ltStatus.hasMetadata() || state == LtTorrentStatus.State.CHECKING_FILES ||
@@ -478,7 +613,8 @@ class TorrentDownloadService : Service() {
 
         val updated = entity.copy(
             title = name,
-            infoHash = handle.infoHash()?.toHex()?.lowercase() ?: entity.infoHash,
+            infoHash = runCatching { handle.infoHash()?.toHex()?.lowercase() }.getOrNull()
+                ?.takeIf { h -> h.any { it != '0' } } ?: entity.infoHash,
             status = mappedStatus.name,
             progress = progress,
             downloadedBytes = totalDone,
@@ -490,13 +626,24 @@ class TorrentDownloadService : Service() {
             errorMessage = null,
             updatedAt = System.currentTimeMillis(),
         )
-        appContainer.torrentDao.upsert(updated)
+        // Skip redundant DB writes when nothing changed (keeps UI Flow buttery smooth!)
+        val changed = updated.title != entity.title ||
+            updated.status != entity.status ||
+            updated.progress != entity.progress ||
+            updated.downloadedBytes != entity.downloadedBytes ||
+            updated.totalBytes != entity.totalBytes ||
+            updated.downloadSpeedBps != entity.downloadSpeedBps ||
+            updated.peers != entity.peers ||
+            updated.seeds != entity.seeds ||
+            updated.errorMessage != entity.errorMessage
+        if (changed) {
+            appContainer.torrentDao.upsert(updated)
+        }
         return updated
     }
 
     private suspend fun handleCompleted(id: Long, handle: TorrentHandle) {
         completedIds.add(id)
-        // Pause seeding immediately after download completes to conserve battery and mobile data.
         runCatching {
             handle.unsetFlags(TorrentFlags.AUTO_MANAGED)
             handle.pause()
@@ -506,7 +653,6 @@ class TorrentDownloadService : Service() {
         val saveDir = File(entity.saveDirPath)
         val mediaFiles = collectCompletedMediaFiles(saveDir)
 
-        // Register downloaded video/audio files into the app's Videos and Music libraries.
         for (media in mediaFiles) {
             val file = File(media.absolutePath)
             if (!file.exists()) continue
@@ -552,7 +698,7 @@ class TorrentDownloadService : Service() {
             )
         )
 
-        notificationManager.notify(
+        safeNotify(
             NOTIFICATION_ID + (id.toInt() and 0x3FF) + 1,
             buildNotification(
                 title = getString(R.string.torrent_notif_complete_title),
@@ -600,7 +746,8 @@ class TorrentDownloadService : Service() {
         )
     }
 
-    private suspend fun maybeStopIfIdle() {
+    private fun maybeStopIfIdle() {
+        if (pendingStartIds.isNotEmpty()) return
         val hasActive = handlesById.entries.any { (id, handle) ->
             handle.isValid && !completedIds.contains(id) &&
                 runCatching {
@@ -685,6 +832,14 @@ class TorrentDownloadService : Service() {
         }
     }
 
+    private fun safeNotify(id: Int, notification: Notification) {
+        try {
+            notificationManager.notify(id, notification)
+        } catch (_: SecurityException) {
+            // Ignored when POST_NOTIFICATIONS is denied on API 33+.
+        }
+    }
+
     private fun startForegroundSafely(notification: Notification) {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -696,8 +851,8 @@ class TorrentDownloadService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
-        } catch (_: Throwable) {
-            // Avoid crashing if foreground start is throttled on background restriction.
+        } catch (t: Throwable) {
+            Log.w(TAG, "startForeground failed: ${t.message}")
         }
     }
 
@@ -768,13 +923,23 @@ class TorrentDownloadService : Service() {
 
     override fun onDestroy() {
         pollJob?.cancel()
-        runCatching { sessionManager?.stop() }
+        val mgr = sessionManager
         sessionManager = null
         serviceScope.cancel()
+        // Stop native session off the main thread to prevent UI stalls/ANRs.
+        if (mgr != null) {
+            Thread {
+                runCatching { mgr.stop() }
+            }.apply {
+                isDaemon = true
+                name = "lt4j-stop"
+            }.start()
+        }
         super.onDestroy()
     }
 
     companion object {
+        private const val TAG = "TorrentEngine"
         const val CHANNEL_ID = "torrent_downloads_channel"
         const val NOTIFICATION_ID = 4201
 

@@ -228,6 +228,7 @@ fun FoldersTabContent(
                     itemsIndexed(
                         items = folders,
                         key = { _, folder -> folder.treeUri },
+                        contentType = { _, _ -> "folder_row" },
                     ) { index, folder ->
                         val lastScannedText = remember(folder.lastScannedAt) {
                             DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
@@ -464,6 +465,7 @@ private fun FolderDetailContent(
                 itemsIndexed(
                     items = audioTracks,
                     key = { _, t -> "fa_${t.uri}" },
+                    contentType = { _, _ -> "folder_audio_row" },
                 ) { _, track ->
                     GlassCard(
                         modifier = Modifier
@@ -530,6 +532,7 @@ private fun FolderDetailContent(
                 itemsIndexed(
                     items = videos,
                     key = { _, v -> "fv_${v.uri}" },
+                    contentType = { _, _ -> "folder_video_row" },
                 ) { index, video ->
                     GlassCard(
                         modifier = Modifier

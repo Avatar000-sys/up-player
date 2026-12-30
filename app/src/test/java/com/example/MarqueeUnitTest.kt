@@ -813,6 +813,14 @@ class MarqueeUnitTest {
         assertEquals("Big Buck Bunny.mp4", magnetHex.displayName)
         assertFalse(magnetHex.isV2)
 
+        // HTML-escaped &amp; and stray newlines pasted from mobile browsers
+        val magnetEscaped = TorrentLinkParser.parse(
+            "magnet:?xt=urn:btih:$hexHash\n&amp;dn=Movie+Copy"
+        ) as TorrentSource.Magnet
+        assertEquals(hexHash, magnetEscaped.infoHash)
+        assertEquals("Movie Copy", magnetEscaped.displayName)
+        assertFalse(magnetEscaped.uri.contains("&amp;"))
+
         // 32-char Base32 magnet link (all 'A' => 20 zero bytes)
         val base32Zero = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
         val magnetB32 = TorrentLinkParser.parse("magnet:?xt=urn:btih:$base32Zero") as TorrentSource.Magnet

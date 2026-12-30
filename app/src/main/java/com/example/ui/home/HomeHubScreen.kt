@@ -3,7 +3,8 @@ package com.example.ui.home
 import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -80,9 +81,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -114,13 +117,15 @@ import com.example.ui.theme.LocalGlassSecondary
 import com.example.ui.theme.LocalIsAmoledTheme
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalReduceMotion
-import com.example.ui.theme.rememberAnimatedArtworkPalette
 import com.example.ui.theme.rememberArtworkBackdrop
+import com.example.ui.theme.rememberCachedBitmap
 import com.example.ui.welcome.VideoFeedback
 import com.example.ui.welcome.VideoFilter
 import com.example.ui.welcome.VideoTabContent
 import com.example.ui.welcome.WelcomeViewModel
-import java.io.File
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 enum class HomeTab {
@@ -169,21 +174,23 @@ fun HomeHubScreen(
     val playlists by musicViewModel.playlists.collectAsStateWithLifecycle()
     val memberships by musicViewModel.playlistMemberships.collectAsStateWithLifecycle()
     val libraryStats by musicViewModel.libraryStats.collectAsStateWithLifecycle()
-    val musicState by musicViewModel.uiState.collectAsStateWithLifecycle()
+    // Strip ticking positionMs/durationMs so HomeHubScreen and tab lists never recompose on playback ticks.
+    val musicStateFlow = remember(musicViewModel) {
+        musicViewModel.uiState
+            .map { it.copy(positionMs = 0L, durationMs = 0L) }
+            .distinctUntilChanged()
+    }
+    val musicState by musicStateFlow.collectAsStateWithLifecycle(initialValue = musicViewModel.uiState.value)
     val recentVideos by welcomeViewModel.recentVideos.collectAsStateWithLifecycle()
     val scanProgress by folderRepository.scanProgress.collectAsStateWithLifecycle()
 
-    val backdropArtworkPath = remember(selectedTab, musicState.currentTrack, allTracks, recentVideos) {
-        when (selectedTab) {
-            HomeTab.MUSIC, HomeTab.STREAMS -> musicState.currentTrack?.albumArtPath?.takeIf { it.isNotBlank() }
-                ?: allTracks.firstOrNull { !it.albumArtPath.isNullOrBlank() }?.albumArtPath
-                ?: recentVideos.firstOrNull { !it.thumbnailPath.isNullOrBlank() }?.thumbnailPath
-            HomeTab.VIDEO, HomeTab.FOLDERS -> recentVideos.firstOrNull { !it.thumbnailPath.isNullOrBlank() }?.thumbnailPath
-                ?: musicState.currentTrack?.albumArtPath?.takeIf { it.isNotBlank() }
-        }
+    val backdropArtworkPath = remember(musicState.currentTrack?.albumArtPath, allTracks.firstOrNull()?.albumArtPath, recentVideos.firstOrNull()?.thumbnailPath) {
+        musicState.currentTrack?.albumArtPath?.takeIf { it.isNotBlank() }
+            ?: allTracks.firstOrNull { !it.albumArtPath.isNullOrBlank() }?.albumArtPath
+            ?: recentVideos.firstOrNull { !it.thumbnailPath.isNullOrBlank() }?.thumbnailPath
     }
     val artworkBackdrop = rememberArtworkBackdrop(artworkPath = backdropArtworkPath, darkTheme = darkTheme)
-    val artworkPalette = rememberAnimatedArtworkPalette(artworkBackdrop.palette)
+    val artworkPalette = artworkBackdrop.palette
     val accentOverride = LocalAccentOverride.current
     val isAmoled = LocalIsAmoledTheme.current
     val accentColor = accentOverride ?: artworkPalette.primary
@@ -493,13 +500,17 @@ fun HomeHubScreen(
                     .fillMaxSize()
                     .padding(innerPadding),
             ) {
-                val animMs = if (reduceMotion) 0 else 240
+                val enterMs = if (reduceMotion) 0 else 200
+                val exitMs = if (reduceMotion) 0 else 140
                 AnimatedContent(
                     targetState = selectedTab,
                     transitionSpec = {
                         val forward = targetState.ordinal >= initialState.ordinal
-                        (fadeIn(tween(animMs)) + slideInHorizontally(tween(animMs)) { if (forward) it / 14 else -it / 14 }) togetherWith
-                            (fadeOut(tween(animMs)) + slideOutHorizontally(tween(animMs)) { if (forward) -it / 14 else it / 14 })
+                        val dir = if (forward) 1 else -1
+                        (fadeIn(tween(enterMs, easing = FastOutSlowInEasing)) +
+                            slideInHorizontally(tween(enterMs, easing = FastOutSlowInEasing)) { dir * it / 28 }) togetherWith
+                            (fadeOut(tween(exitMs, easing = FastOutSlowInEasing)) +
+                                slideOutHorizontally(tween(exitMs, easing = FastOutSlowInEasing)) { -dir * it / 28 })
                     },
                     label = "home_tab_content",
                     modifier = Modifier.fillMaxSize(),
@@ -627,6 +638,7 @@ fun HomeHubScreen(
                             MusicMiniPlayerBar(
                                 track = current,
                                 state = musicState,
+                                progressStateFlow = musicViewModel.uiState,
                                 darkTheme = darkTheme,
                                 accentColor = accentColor,
                                 secondaryColor = secondaryColor,
@@ -655,6 +667,7 @@ fun HomeHubScreen(
 private fun MusicMiniPlayerBar(
     track: MusicTrackEntity,
     state: MusicPlayerUiState,
+    progressStateFlow: StateFlow<MusicPlayerUiState>,
     darkTheme: Boolean,
     accentColor: Color,
     secondaryColor: Color,
@@ -662,30 +675,23 @@ private fun MusicMiniPlayerBar(
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
 ) {
-    val artBitmap = remember(track.albumArtPath) {
-        val path = track.albumArtPath ?: return@remember null
-        val file = File(path)
-        if (file.exists()) {
-            runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
-        } else {
-            null
-        }
-    }
-    val progress = if (state.durationMs > 0L) {
-        (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
+    val artBitmap = rememberCachedBitmap(track.albumArtPath, maxDimPx = 128)
 
     GlassCard(
         modifier = Modifier
             .widthIn(max = 520.dp)
             .fillMaxWidth()
+            .shadow(
+                elevation = if (darkTheme) 8.dp else 12.dp,
+                shape = RoundedCornerShape(20.dp),
+                ambientColor = accentColor.copy(alpha = 0.24f),
+                spotColor = Color.Black.copy(alpha = 0.18f),
+            )
             .clickable(onClick = onExpand)
             .testTag("music_mini_player"),
         shape = RoundedCornerShape(20.dp),
         darkTheme = darkTheme,
-        elevation = if (darkTheme) 0.dp else 12.dp,
+        elevation = 0.dp,
     ) {
         Column {
             Row(
@@ -760,22 +766,46 @@ private fun MusicMiniPlayerBar(
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.5.dp)
-                    .background(
-                        if (darkTheme) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
-                    ),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progress)
-                        .height(2.5.dp)
-                        .background(Brush.horizontalGradient(listOf(secondaryColor, accentColor))),
-                )
-            }
+            MiniPlayerProgressBar(
+                progressStateFlow = progressStateFlow,
+                darkTheme = darkTheme,
+                accentColor = accentColor,
+                secondaryColor = secondaryColor,
+            )
         }
+    }
+}
+
+@Composable
+private fun MiniPlayerProgressBar(
+    progressStateFlow: StateFlow<MusicPlayerUiState>,
+    darkTheme: Boolean,
+    accentColor: Color,
+    secondaryColor: Color,
+) {
+    val state by progressStateFlow.collectAsStateWithLifecycle()
+    val progress = if (state.durationMs > 0L) {
+        (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(2.5.dp)
+            .background(
+                if (darkTheme) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
+            ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                    scaleX = progress
+                }
+                .background(Brush.horizontalGradient(listOf(secondaryColor, accentColor))),
+        )
     }
 }
 
@@ -817,20 +847,22 @@ private fun FloatingGlassTabBar(
                 .fillMaxSize()
                 .padding(5.dp),
         ) {
+            val density = LocalDensity.current
             val pillWidth = maxWidth / tabs.size.toFloat()
+            val pillWidthPx = with(density) { pillWidth.toPx() }
             val selectedIndex = tabs.indexOfFirst { it.first == selectedTab }.coerceAtLeast(0)
-            val indicatorOffset by animateDpAsState(
-                targetValue = pillWidth * selectedIndex,
-                animationSpec = if (reduceMotion) tween(0) else GlassMotion.DpSpring,
-                label = "tab_indicator_offset",
+            val indicatorOffsetPx by animateFloatAsState(
+                targetValue = pillWidthPx * selectedIndex,
+                animationSpec = if (reduceMotion) tween(0) else GlassMotion.FloatSpring,
+                label = "tab_indicator_px",
             )
 
-            // Animated sliding active capsule tinted by active song banner or video poster
+            // Animated sliding active capsule moved purely on the GPU render thread (zero re-layout).
             Box(
                 modifier = Modifier
-                    .offset(x = indicatorOffset)
                     .width(pillWidth)
                     .fillMaxSize()
+                    .graphicsLayer { translationX = indicatorOffsetPx }
                     .clip(CircleShape)
                     .background(
                         brush = Brush.horizontalGradient(listOf(secondaryColor, accentColor)),

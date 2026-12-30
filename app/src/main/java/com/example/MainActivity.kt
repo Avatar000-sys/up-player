@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -28,17 +29,28 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.example.data.DeviceMediaPermissions
 import com.example.player.MusicPlayerViewModel
 import com.example.player.PlayerViewModel
 import com.example.settings.AppSettings
@@ -51,6 +63,8 @@ import com.example.ui.music.MusicPlayerScreen
 import com.example.ui.navigation.MarqueeRoute
 import com.example.ui.player.PlayerScreen
 import com.example.ui.settings.SettingsScreen
+import com.example.ui.theme.GlassButton
+import com.example.ui.theme.GlassDialog
 import com.example.ui.theme.GlassMotion
 import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.theme.MarqueeTheme
@@ -69,6 +83,7 @@ class MainActivity : ComponentActivity() {
             settingsRepository = appContainer.settingsRepository,
             recentVideoRepository = appContainer.recentVideoRepository,
             musicRepository = appContainer.musicRepository,
+            folderRepository = appContainer.folderRepository,
         )
     }
 
@@ -77,6 +92,7 @@ class MainActivity : ComponentActivity() {
             appContext = applicationContext,
             recentVideoRepository = appContainer.recentVideoRepository,
             settingsRepository = appContainer.settingsRepository,
+            streamRepository = appContainer.streamRepository,
         )
     }
 
@@ -122,12 +138,72 @@ class MainActivity : ComponentActivity() {
                 mode = appSettings.themeMode,
                 systemIsDark = isSystemInDarkTheme(),
             )
-            MarqueeTheme(darkTheme = darkTheme) {
+            val isAmoled = appSettings.themeMode == com.example.settings.ThemeMode.AMOLED
+            val accentOverride = appSettings.accentColorOption.hexArgb?.let { androidx.compose.ui.graphics.Color(it) }
+            MarqueeTheme(
+                darkTheme = darkTheme,
+                amoledTheme = isAmoled,
+                accentOverride = accentOverride,
+                glassIntensity = appSettings.glassIntensity,
+                reduceTransparency = appSettings.reduceTransparency,
+            ) {
                 val reduceMotion = LocalReduceMotion.current
                 val navDuration = if (reduceMotion) 0 else GlassMotion.NAV_TRANSITION_MS
                 val navController = rememberNavController()
+                val loadedSettings by settingsViewModel.loadedSettings.collectAsStateWithLifecycle()
                 val playerState by playerViewModel.uiState.collectAsStateWithLifecycle()
                 var selectedTab by rememberSaveable { mutableStateOf(HomeTab.VIDEO) }
+                var showFirstScanDialog by rememberSaveable { mutableStateOf(false) }
+                var firstScanChecked by rememberSaveable { mutableStateOf(false) }
+
+                val devicePermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestMultiplePermissions(),
+                ) { results ->
+                    val status = DeviceMediaPermissions.statusFromResult(results)
+                    if (status.anyGranted) {
+                        appContainer.folderRepository.scanDeviceMedia(
+                            includeAudio = status.audioGranted,
+                            includeVideo = status.videoGranted,
+                        )
+                    } else {
+                        Toast.makeText(
+                            this@MainActivity,
+                            R.string.device_scan_permission_denied,
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }
+
+                val onScanDeviceStorage: () -> Unit = {
+                    val status = DeviceMediaPermissions.currentStatus(this@MainActivity)
+                    if (status.anyGranted) {
+                        appContainer.folderRepository.scanDeviceMedia(
+                            includeAudio = status.audioGranted,
+                            includeVideo = status.videoGranted,
+                        )
+                    } else {
+                        devicePermissionLauncher.launch(DeviceMediaPermissions.requiredPermissions())
+                    }
+                }
+
+                LaunchedEffect(loadedSettings) {
+                    val settings = loadedSettings ?: return@LaunchedEffect
+                    if (!firstScanChecked) {
+                        firstScanChecked = true
+                        if (!settings.initialDeviceScanDone) {
+                            val status = DeviceMediaPermissions.currentStatus(this@MainActivity)
+                            if (status.anyGranted) {
+                                settingsViewModel.setInitialDeviceScanDone(true)
+                                appContainer.folderRepository.scanDeviceMedia(
+                                    includeAudio = status.audioGranted,
+                                    includeVideo = status.videoGranted,
+                                )
+                            } else {
+                                showFirstScanDialog = true
+                            }
+                        }
+                    }
+                }
 
                 LaunchedEffect(playerState.isPlaying, playerState.videoWidth, playerState.videoHeight, isInPipMode) {
                     if (isInPipMode) {
@@ -159,14 +235,35 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val openVideoLauncher = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.OpenDocument(),
-                ) { uri: Uri? ->
-                    if (uri != null) {
+                    contract = ActivityResultContracts.OpenMultipleDocuments(),
+                ) { uris: List<Uri> ->
+                    if (uris.size == 1) {
+                        val uri = uris.first()
                         appContainer.recentVideoRepository.persistReadPermission(uri)
                         musicViewModel.clearVideoTakeover()
+                        playerViewModel.setVideoQueue(emptyList())
                         navController.navigate(MarqueeRoute.Player(uri.toString())) {
                             launchSingleTop = true
                         }
+                    } else if (uris.size > 1) {
+                        uris.forEach { appContainer.recentVideoRepository.persistReadPermission(it) }
+                        welcomeViewModel.importMultipleVideos(uris) { importedUris ->
+                            val firstUri = playerViewModel.setVideoQueue(importedUris, startIndex = 0, shuffle = false)
+                            if (firstUri != null) {
+                                musicViewModel.clearVideoTakeover()
+                                navController.navigate(MarqueeRoute.Player(firstUri)) {
+                                    launchSingleTop = true
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val addFolderLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocumentTree(),
+                ) { treeUri: Uri? ->
+                    if (treeUri != null) {
+                        appContainer.folderRepository.importFolder(treeUri)
                     }
                 }
 
@@ -175,6 +272,39 @@ class MainActivity : ComponentActivity() {
                 ) { uris: List<Uri> ->
                     if (uris.isNotEmpty()) {
                         musicViewModel.addSongs(uris)
+                    }
+                }
+
+                val importM3uFileLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument(),
+                ) { uri: Uri? ->
+                    if (uri != null) {
+                        lifecycleScope.launch {
+                            when (val result = appContainer.streamRepository.importLocalPlaylist(uri)) {
+                                is com.example.data.PlaylistImportResult.Imported -> {
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        getString(R.string.streams_imported_playlist, result.channelCount, result.playlistName),
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                                is com.example.data.PlaylistImportResult.PlayDirectly -> {
+                                    musicViewModel.clearVideoTakeover()
+                                    playerViewModel.setVideoQueue(
+                                        uris = listOf(result.url),
+                                        startIndex = 0,
+                                        shuffle = false,
+                                        titlesByUri = mapOf(result.url to result.title),
+                                    )
+                                    navController.navigate(MarqueeRoute.Player(result.url)) {
+                                        launchSingleTop = true
+                                    }
+                                }
+                                is com.example.data.PlaylistImportResult.Failed -> {
+                                    Toast.makeText(this@MainActivity, result.reason, Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -215,11 +345,51 @@ class MainActivity : ComponentActivity() {
                             onSelectTab = { selectedTab = it },
                             welcomeViewModel = welcomeViewModel,
                             musicViewModel = musicViewModel,
+                            folderRepository = appContainer.folderRepository,
+                            streamRepository = appContainer.streamRepository,
                             onOpenVideoPicker = { openVideoLauncher.launch(arrayOf("video/*")) },
+                            onAddFolder = { addFolderLauncher.launch(null) },
+                            onScanDeviceStorage = onScanDeviceStorage,
+                            onImportM3uFile = {
+                                importM3uFileLauncher.launch(
+                                    arrayOf(
+                                        "audio/x-mpegurl",
+                                        "application/vnd.apple.mpegurl",
+                                        "application/x-mpegurl",
+                                        "text/plain",
+                                        "application/octet-stream",
+                                        "*/*",
+                                    )
+                                )
+                            },
                             onOpenRecentVideo = { uri ->
                                 musicViewModel.clearVideoTakeover()
+                                playerViewModel.setVideoQueue(emptyList())
                                 navController.navigate(MarqueeRoute.Player(uri)) {
                                     launchSingleTop = true
+                                }
+                            },
+                            onOpenVideoQueue = { uris, startIdx, shuffle ->
+                                val target = playerViewModel.setVideoQueue(uris, startIdx, shuffle)
+                                if (target != null) {
+                                    musicViewModel.clearVideoTakeover()
+                                    navController.navigate(MarqueeRoute.Player(target)) {
+                                        launchSingleTop = true
+                                    }
+                                }
+                            },
+                            onOpenStreamQueue = { urls, startIdx, titles ->
+                                val target = playerViewModel.setVideoQueue(
+                                    uris = urls,
+                                    startIndex = startIdx,
+                                    shuffle = false,
+                                    titlesByUri = titles,
+                                )
+                                if (target != null) {
+                                    musicViewModel.clearVideoTakeover()
+                                    navController.navigate(MarqueeRoute.Player(target)) {
+                                        launchSingleTop = true
+                                    }
                                 }
                             },
                             onAddMusicSongs = { addMusicSongsLauncher.launch(arrayOf("audio/*")) },
@@ -281,6 +451,9 @@ class MainActivity : ComponentActivity() {
                         SettingsScreen(
                             viewModel = settingsViewModel,
                             onBack = { navController.popBackStack() },
+                            onScanDeviceStorage = onScanDeviceStorage,
+                            onAddSongs = { addMusicSongsLauncher.launch(arrayOf("audio/*")) },
+                            onAddVideos = { openVideoLauncher.launch(arrayOf("video/*")) },
                         )
                     }
 
@@ -297,6 +470,51 @@ class MainActivity : ComponentActivity() {
                             onBack = { navController.popBackStack() },
                         )
                     }
+                }
+
+                if (showFirstScanDialog) {
+                    GlassDialog(
+                        onDismissRequest = {
+                            showFirstScanDialog = false
+                            settingsViewModel.setInitialDeviceScanDone(true)
+                        },
+                        darkTheme = darkTheme,
+                        title = {
+                            Text(text = stringResource(R.string.device_scan_dialog_title))
+                        },
+                        text = {
+                            Text(text = stringResource(R.string.device_scan_dialog_message))
+                        },
+                        confirmButton = {
+                            GlassButton(
+                                onClick = {
+                                    showFirstScanDialog = false
+                                    settingsViewModel.setInitialDeviceScanDone(true)
+                                    devicePermissionLauncher.launch(DeviceMediaPermissions.requiredPermissions())
+                                },
+                                primary = true,
+                                darkTheme = darkTheme,
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                                modifier = Modifier.testTag("first_scan_confirm_button"),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.device_scan_dialog_confirm),
+                                    color = Color.White,
+                                )
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(
+                                onClick = {
+                                    showFirstScanDialog = false
+                                    settingsViewModel.setInitialDeviceScanDone(true)
+                                },
+                                modifier = Modifier.testTag("first_scan_later_button"),
+                            ) {
+                                Text(text = stringResource(R.string.device_scan_dialog_later))
+                            }
+                        },
+                    )
                 }
             }
         }

@@ -1,9 +1,13 @@
 package com.example.data
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "music_tracks")
+@Entity(
+    tableName = "music_tracks",
+    indices = [Index(value = ["folderUri"])],
+)
 data class MusicTrackEntity(
     @PrimaryKey val uri: String,
     val title: String,
@@ -21,6 +25,7 @@ data class MusicTrackEntity(
     val sampleRateHz: Int = 0,
     val isFavorite: Boolean = false,
     val playCount: Int = 0,
+    val folderUri: String? = null,
 ) {
     val displayArtist: String
         get() = artist?.takeIf { it.isNotBlank() } ?: "Unknown artist"

@@ -1,10 +1,12 @@
 package com.example
 
 import android.app.Application
+import com.example.data.FolderRepository
 import com.example.data.MarqueeDatabase
 import com.example.data.MusicRepository
 import com.example.data.PlaylistRepository
 import com.example.data.RecentVideoRepository
+import com.example.data.StreamRepository
 import com.example.settings.SettingsRepository
 
 class MarqueeApp : Application() {
@@ -29,6 +31,18 @@ class AppContainer(application: Application) {
     )
     val playlistRepository: PlaylistRepository = PlaylistRepository(
         dao = database.playlistDao(),
+    )
+    val folderRepository: FolderRepository = FolderRepository(
+        context = application,
+        folderDao = database.mediaFolderDao(),
+        musicDao = database.musicTrackDao(),
+        videoDao = database.recentVideoDao(),
+        musicRepository = musicRepository,
+        recentVideoRepository = recentVideoRepository,
+    )
+    val streamRepository: StreamRepository = StreamRepository(
+        context = application,
+        dao = database.streamDao(),
     )
     val settingsRepository: SettingsRepository = SettingsRepository(application)
 }

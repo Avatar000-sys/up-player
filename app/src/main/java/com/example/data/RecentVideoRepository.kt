@@ -59,6 +59,7 @@ class RecentVideoRepository(
             positionMs = existing?.positionMs ?: 0L,
             thumbnailPath = thumbPath,
             lastPlayedAt = System.currentTimeMillis(),
+            addedAt = existing?.addedAt ?: System.currentTimeMillis(),
             fileSizeBytes = metadata.sizeBytes ?: existing?.fileSizeBytes,
             width = if (extracted.width > 0) extracted.width else existing?.width ?: 0,
             height = if (extracted.height > 0) extracted.height else existing?.height ?: 0,
@@ -66,9 +67,70 @@ class RecentVideoRepository(
             isFavorite = existing?.isFavorite ?: false,
             isWatchLater = existing?.isWatchLater ?: false,
             playCount = (existing?.playCount ?: 0) + 1,
+            folderUri = existing?.folderUri,
         )
         dao.upsert(entity)
         entity
+    }
+
+    suspend fun addVideoToLibrary(uri: Uri): RecentVideoEntity = withContext(Dispatchers.IO) {
+        persistReadPermission(uri)
+        val uriString = uri.toString()
+        val existing = dao.getByUri(uriString)
+        val metadata = queryBasicMetadata(uri)
+        val extracted = extractMediaDetails(uri)
+        val thumbPath = existing?.thumbnailPath?.takeIf { File(it).exists() }
+            ?: generateThumbnail(uri, uriString)
+        val resolvedName = metadata.displayName
+            ?: existing?.displayName
+            ?: uri.lastPathSegment?.substringAfterLast('/')
+            ?: "Video"
+        val now = System.currentTimeMillis()
+        val entity = RecentVideoEntity(
+            uri = uriString,
+            displayName = resolvedName,
+            durationMs = if (extracted.durationMs > 0L) extracted.durationMs else existing?.durationMs ?: 0L,
+            positionMs = existing?.positionMs ?: 0L,
+            thumbnailPath = thumbPath,
+            lastPlayedAt = existing?.lastPlayedAt ?: 0L,
+            addedAt = existing?.addedAt ?: now,
+            fileSizeBytes = metadata.sizeBytes ?: existing?.fileSizeBytes,
+            width = if (extracted.width > 0) extracted.width else existing?.width ?: 0,
+            height = if (extracted.height > 0) extracted.height else existing?.height ?: 0,
+            mimeType = metadata.mimeType ?: existing?.mimeType,
+            isFavorite = existing?.isFavorite ?: false,
+            isWatchLater = existing?.isWatchLater ?: false,
+            playCount = existing?.playCount ?: 0,
+            folderUri = existing?.folderUri,
+        )
+        dao.upsert(entity)
+        entity
+    }
+
+    suspend fun addMultipleVideos(uris: List<Uri>): List<RecentVideoEntity> = withContext(Dispatchers.IO) {
+        val result = ArrayList<RecentVideoEntity>(uris.size)
+        for (uri in uris) {
+            runCatching { addVideoToLibrary(uri) }.getOrNull()?.let { result.add(it) }
+        }
+        result
+    }
+
+    suspend fun enrichMetadataIfMissing(uri: Uri) = withContext(Dispatchers.IO) {
+        val uriString = uri.toString()
+        val existing = dao.getByUri(uriString) ?: return@withContext
+        val thumbExists = existing.thumbnailPath?.let { File(it).exists() } == true
+        if (existing.durationMs > 0L && thumbExists) return@withContext
+        val extracted = extractMediaDetails(uri)
+        val thumb = if (thumbExists) existing.thumbnailPath else generateThumbnail(uri, uriString)
+        val updated = existing.copy(
+            durationMs = if (extracted.durationMs > 0L) extracted.durationMs else existing.durationMs,
+            width = if (extracted.width > 0) extracted.width else existing.width,
+            height = if (extracted.height > 0) extracted.height else existing.height,
+            thumbnailPath = thumb ?: existing.thumbnailPath,
+        )
+        if (updated != existing) {
+            dao.upsert(updated)
+        }
     }
 
     suspend fun saveProgress(uri: String, positionMs: Long, durationMs: Long) {

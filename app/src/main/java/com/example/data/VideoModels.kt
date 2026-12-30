@@ -32,6 +32,7 @@ enum class VideoErrorKind {
     FILE_NOT_FOUND,
     PERMISSION_REVOKED,
     INVALID_SUBTITLE,
+    NETWORK_ERROR,
     UNKNOWN,
 }
 

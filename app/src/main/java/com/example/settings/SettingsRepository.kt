@@ -23,15 +23,20 @@ class SettingsRepository(private val context: Context) {
         val LOOP_BY_DEFAULT = booleanPreferencesKey("loop_by_default")
         val SKIP_DURATION_SEC = intPreferencesKey("skip_duration_sec")
         val BACKGROUND_AUDIO = booleanPreferencesKey("background_audio")
+        val AUTO_ROTATE_VIDEO = booleanPreferencesKey("auto_rotate_video")
         val GESTURES_ENABLED = booleanPreferencesKey("gestures_enabled")
         val SUBTITLE_SIZE_SP = floatPreferencesKey("subtitle_size_sp")
         val SUBTITLE_BG_OPACITY = floatPreferencesKey("subtitle_bg_opacity")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val ACCENT_COLOR = stringPreferencesKey("accent_color")
+        val GLASS_INTENSITY = stringPreferencesKey("glass_intensity")
+        val REDUCE_TRANSPARENCY = booleanPreferencesKey("reduce_transparency")
         val MUSIC_PLAYER_THEME = stringPreferencesKey("music_player_theme")
         val CONTROLS_AUTO_HIDE_SEC = intPreferencesKey("controls_auto_hide_sec")
         val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
         val EQ_PRESET = stringPreferencesKey("eq_preset")
         val EQ_BASS_BOOST = intPreferencesKey("eq_bass_boost")
+        val INITIAL_DEVICE_SCAN_DONE = booleanPreferencesKey("initial_device_scan_done")
     }
 
     val settings: Flow<AppSettings> = context.marqueeDataStore.data
@@ -52,12 +57,16 @@ class SettingsRepository(private val context: Context) {
                 loopByDefault = prefs[Keys.LOOP_BY_DEFAULT] ?: false,
                 skipDurationSec = if (skip in AppSettings.SKIP_DURATION_OPTIONS) skip else AppSettings.DEFAULT_SKIP_SECONDS,
                 backgroundAudio = prefs[Keys.BACKGROUND_AUDIO] ?: false,
+                autoRotateVideo = prefs[Keys.AUTO_ROTATE_VIDEO] ?: true,
                 gesturesEnabled = prefs[Keys.GESTURES_ENABLED] ?: true,
                 subtitleSizeSp = (prefs[Keys.SUBTITLE_SIZE_SP] ?: AppSettings.DEFAULT_SUBTITLE_SIZE_SP)
                     .coerceIn(AppSettings.MIN_SUBTITLE_SIZE_SP, AppSettings.MAX_SUBTITLE_SIZE_SP),
                 subtitleBgOpacity = (prefs[Keys.SUBTITLE_BG_OPACITY] ?: AppSettings.DEFAULT_SUBTITLE_BG_OPACITY)
                     .coerceIn(0f, 1f),
                 themeMode = themeMode,
+                accentColorOption = AccentColorOption.fromNameOrDefault(prefs[Keys.ACCENT_COLOR]),
+                glassIntensity = GlassIntensity.fromNameOrDefault(prefs[Keys.GLASS_INTENSITY]),
+                reduceTransparency = prefs[Keys.REDUCE_TRANSPARENCY] ?: false,
                 musicPlayerTheme = MusicPlayerTheme.fromNameOrDefault(prefs[Keys.MUSIC_PLAYER_THEME]),
                 controlsAutoHideSec = AppSettings.normalizeAutoHideSec(
                     prefs[Keys.CONTROLS_AUTO_HIDE_SEC] ?: AppSettings.DEFAULT_AUTO_HIDE_SECONDS,
@@ -65,6 +74,7 @@ class SettingsRepository(private val context: Context) {
                 eqEnabled = prefs[Keys.EQ_ENABLED] ?: false,
                 eqPreset = prefs[Keys.EQ_PRESET] ?: "FLAT",
                 eqBassBoost = (prefs[Keys.EQ_BASS_BOOST] ?: 0).coerceIn(0, 1000),
+                initialDeviceScanDone = prefs[Keys.INITIAL_DEVICE_SCAN_DONE] ?: false,
             )
         }
 
@@ -83,6 +93,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setBackgroundAudio(enabled: Boolean) {
         context.marqueeDataStore.edit { it[Keys.BACKGROUND_AUDIO] = enabled }
+    }
+
+    suspend fun setAutoRotateVideo(enabled: Boolean) {
+        context.marqueeDataStore.edit { it[Keys.AUTO_ROTATE_VIDEO] = enabled }
     }
 
     suspend fun setGesturesEnabled(enabled: Boolean) {
@@ -107,6 +121,24 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    suspend fun setAccentColorOption(option: AccentColorOption) {
+        context.marqueeDataStore.edit {
+            it[Keys.ACCENT_COLOR] = option.name
+        }
+    }
+
+    suspend fun setGlassIntensity(intensity: GlassIntensity) {
+        context.marqueeDataStore.edit {
+            it[Keys.GLASS_INTENSITY] = intensity.name
+        }
+    }
+
+    suspend fun setReduceTransparency(enabled: Boolean) {
+        context.marqueeDataStore.edit {
+            it[Keys.REDUCE_TRANSPARENCY] = enabled
+        }
+    }
+
     suspend fun setMusicPlayerTheme(theme: MusicPlayerTheme) {
         context.marqueeDataStore.edit {
             it[Keys.MUSIC_PLAYER_THEME] = theme.name
@@ -124,6 +156,12 @@ class SettingsRepository(private val context: Context) {
             it[Keys.EQ_ENABLED] = enabled
             it[Keys.EQ_PRESET] = presetName
             it[Keys.EQ_BASS_BOOST] = bassBoostStrength.coerceIn(0, 1000)
+        }
+    }
+
+    suspend fun setInitialDeviceScanDone(done: Boolean) {
+        context.marqueeDataStore.edit {
+            it[Keys.INITIAL_DEVICE_SCAN_DONE] = done
         }
     }
 

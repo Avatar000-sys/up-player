@@ -1,6 +1,7 @@
 package com.example.ui.music
 
 import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -57,7 +60,6 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shuffle
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -103,6 +105,8 @@ import com.example.player.TimeFormatter
 import com.example.ui.theme.BreathingLogoHalo
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GlassCircleSurface
+import com.example.ui.theme.GlassDialog
+import com.example.ui.theme.glassMenuContainerColor
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.theme.MarqueeAccent
@@ -130,6 +134,9 @@ fun MusicTabContent(
     onSortOptionChanged: (MusicSortOption) -> Unit,
     onToggleFavorite: (MusicTrackEntity) -> Unit,
     onTrackClick: (MusicTrackEntity) -> Unit,
+    onPlayTrackInQueue: (MusicTrackEntity, List<MusicTrackEntity>, Boolean) -> Unit = { track, _, _ ->
+        onTrackClick(track)
+    },
     onPlayNext: (MusicTrackEntity) -> Unit,
     onAddToQueue: (MusicTrackEntity) -> Unit,
     onPlayAll: () -> Unit,
@@ -146,9 +153,43 @@ fun MusicTabContent(
     var playlistToDelete by remember { mutableStateOf<PlaylistEntity?>(null) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var tabMenuExpanded by remember { mutableStateOf(false) }
+    var selectedSection by remember { mutableStateOf(MusicSection.SONGS) }
+    var selectedAlbumKey by remember { mutableStateOf<String?>(null) }
+    var selectedLibrary by remember { mutableStateOf<SelectedLibrary?>(null) }
+    var albumSearchQuery by remember { mutableStateOf("") }
 
     val activePlaylist = remember(playlists, playerState.selectedPlaylistId) {
         playerState.selectedPlaylistId?.let { id -> playlists.firstOrNull { it.id == id } }
+    }
+    val unknownAlbumLabel = stringResource(R.string.music_unknown_album)
+    val albums = remember(allTracks, albumSearchQuery, unknownAlbumLabel) {
+        MusicAlbumGrouper.group(
+            tracks = allTracks,
+            query = albumSearchQuery,
+            unknownAlbumLabel = unknownAlbumLabel,
+        )
+    }
+    val selectedAlbum = remember(allTracks, selectedAlbumKey, unknownAlbumLabel) {
+        selectedAlbumKey?.let { key ->
+            MusicAlbumGrouper.group(allTracks, "", unknownAlbumLabel).firstOrNull { it.key == key }
+        }
+    }
+    val favoriteTracks = remember(allTracks) {
+        allTracks.filter { it.isFavorite }.sortedBy { it.title.lowercase() }
+    }
+    val mostPlayedTracks = remember(allTracks) {
+        allTracks.filter { it.playCount > 0 }.sortedWith(compareByDescending<MusicTrackEntity> { it.playCount }.thenBy { it.title.lowercase() })
+    }
+    val recentlyPlayedTracks = remember(allTracks) {
+        allTracks.filter { it.lastPlayedAt > 0L }.sortedByDescending { it.lastPlayedAt }
+    }
+
+    // Handle hardware back when drilled into an Album or Library detail view
+    BackHandler(enabled = selectedSection == MusicSection.ALBUMS && selectedAlbumKey != null) {
+        selectedAlbumKey = null
+    }
+    BackHandler(enabled = selectedSection == MusicSection.LIBRARIES && selectedLibrary != null) {
+        selectedLibrary = null
     }
 
     Box(
@@ -167,15 +208,29 @@ fun MusicTabContent(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "music_hero") {
-                MusicHeroCard(
-                    compact = allTracks.isNotEmpty(),
-                    darkTheme = darkTheme,
-                    onAddSongs = onAddSongs,
-                )
-            }
+            if (allTracks.isEmpty()) {
+                item(key = "music_hero") {
+                    MusicHeroCard(
+                        compact = false,
+                        darkTheme = darkTheme,
+                        onAddSongs = onAddSongs,
+                    )
+                }
+            } else {
+                item(key = "music_section_switcher") {
+                    MusicSectionSwitcher(
+                        selected = selectedSection,
+                        darkTheme = darkTheme,
+                        onSelect = { section ->
+                            selectedSection = section
+                            if (section != MusicSection.ALBUMS) selectedAlbumKey = null
+                            if (section != MusicSection.LIBRARIES) selectedLibrary = null
+                        },
+                    )
+                }
 
-            if (allTracks.isNotEmpty()) {
+                when (selectedSection) {
+                MusicSection.SONGS -> {
                 item(key = "music_stats") {
                     MusicLibraryStatsStrip(
                         stats = libraryStats,
@@ -400,8 +455,8 @@ fun MusicTabContent(
                                 DropdownMenu(
                                     expanded = sortMenuExpanded,
                                     onDismissRequest = { sortMenuExpanded = false },
-                                    containerColor = if (darkTheme) Color(0xE81F2430) else Color(0xF2FFFFFF),
-                                    shape = RoundedCornerShape(16.dp),
+                                    containerColor = glassMenuContainerColor(darkTheme),
+                                    shape = RoundedCornerShape(20.dp),
                                 ) {
                                     val options = listOf(
                                         MusicSortOption.RECENT to R.string.music_sort_recent,
@@ -452,18 +507,9 @@ fun MusicTabContent(
                                 DropdownMenu(
                                     expanded = tabMenuExpanded,
                                     onDismissRequest = { tabMenuExpanded = false },
-                                    containerColor = if (darkTheme) Color(0xE81F2430) else Color(0xF2FFFFFF),
-                                    shape = RoundedCornerShape(16.dp),
+                                    containerColor = glassMenuContainerColor(darkTheme),
+                                    shape = RoundedCornerShape(20.dp),
                                 ) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.music_menu_add_songs)) },
-                                        leadingIcon = { Icon(Icons.Outlined.LibraryMusic, null) },
-                                        onClick = {
-                                            tabMenuExpanded = false
-                                            onAddSongs()
-                                        },
-                                        modifier = Modifier.testTag("music_tab_menu_add"),
-                                    )
                                     if (filteredTracks.isNotEmpty()) {
                                         DropdownMenuItem(
                                             text = { Text(stringResource(R.string.music_play_all)) },
@@ -605,22 +651,306 @@ fun MusicTabContent(
                         }
                     }
                 } else {
-                    item(key = "music_list") {
+                    itemsIndexed(
+                        items = filteredTracks,
+                        key = { _, track -> track.uri },
+                    ) { index, track ->
+                        val isCurrent = playerState.currentTrack?.uri == track.uri &&
+                            playerState.isAudioSessionActive
+                        val shape = when {
+                            filteredTracks.size == 1 -> RoundedCornerShape(22.dp)
+                            index == 0 -> RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+                            index == filteredTracks.lastIndex -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 22.dp, bottomEnd = 22.dp)
+                            else -> RoundedCornerShape(6.dp)
+                        }
                         GlassCard(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(22.dp),
+                            shape = shape,
                             darkTheme = darkTheme,
+                            blurEnabled = false,
+                            elevation = 0.dp,
                         ) {
-                            Column {
-                                filteredTracks.forEachIndexed { index, track ->
-                                    val isCurrent = playerState.currentTrack?.uri == track.uri &&
-                                        playerState.isAudioSessionActive
+                            MusicTrackRow(
+                                track = track,
+                                isCurrent = isCurrent,
+                                isPlaying = isCurrent && playerState.isPlaying,
+                                darkTheme = darkTheme,
+                                onClick = { onTrackClick(track) },
+                                onLongClick = { trackToRemove = track },
+                                onToggleFavorite = { onToggleFavorite(track) },
+                                onPlayNext = { onPlayNext(track) },
+                                onAddToQueue = { onAddToQueue(track) },
+                                onAddToPlaylist = { trackForPlaylist = track },
+                                onShowInfo = { trackForInfo = track },
+                                onRemove = { trackToRemove = track },
+                            )
+                        }
+                    }
+                }
+                } // end MusicSection.SONGS
+
+                MusicSection.ALBUMS -> {
+                    if (selectedAlbum != null) {
+                        val albumTracks = selectedAlbum.tracks
+                        item(key = "album_detail_header") {
+                            val albumCountText = if (albumTracks.size == 1) {
+                                stringResource(R.string.music_song_count_one)
+                            } else {
+                                stringResource(R.string.music_songs_count, albumTracks.size)
+                            }
+                            val albumSubtitle = buildString {
+                                if (!selectedAlbum.artist.isNullOrBlank()) {
+                                    append(selectedAlbum.artist)
+                                    append(" · ")
+                                }
+                                append(albumCountText)
+                                if (selectedAlbum.totalDurationMs > 0L) {
+                                    append(" · ")
+                                    append(TimeFormatter.formatDuration(selectedAlbum.totalDurationMs))
+                                }
+                            }
+                            MusicDetailHeaderCard(
+                                title = selectedAlbum.title,
+                                subtitle = albumSubtitle,
+                                backContentDescription = stringResource(R.string.cd_back_to_albums),
+                                artworkPath = selectedAlbum.artworkPath,
+                                icon = Icons.Outlined.Album,
+                                darkTheme = darkTheme,
+                                showPlayActions = albumTracks.isNotEmpty(),
+                                onBack = { selectedAlbumKey = null },
+                                onPlayAll = {
+                                    albumTracks.firstOrNull()?.let { first ->
+                                        onPlayTrackInQueue(first, albumTracks, false)
+                                    }
+                                },
+                                onShuffleAll = {
+                                    albumTracks.firstOrNull()?.let { first ->
+                                        onPlayTrackInQueue(first, albumTracks, true)
+                                    }
+                                },
+                            )
+                        }
+                        itemsIndexed(
+                            items = albumTracks,
+                            key = { _, track -> "album_${selectedAlbum.key}_${track.uri}" },
+                        ) { index, track ->
+                            val isCurrent = playerState.currentTrack?.uri == track.uri &&
+                                playerState.isAudioSessionActive
+                            val shape = when {
+                                albumTracks.size == 1 -> RoundedCornerShape(22.dp)
+                                index == 0 -> RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+                                index == albumTracks.lastIndex -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 22.dp, bottomEnd = 22.dp)
+                                else -> RoundedCornerShape(6.dp)
+                            }
+                            GlassCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = shape,
+                                darkTheme = darkTheme,
+                                blurEnabled = false,
+                                elevation = 0.dp,
+                            ) {
+                                MusicTrackRow(
+                                    track = track,
+                                    isCurrent = isCurrent,
+                                    isPlaying = isCurrent && playerState.isPlaying,
+                                    darkTheme = darkTheme,
+                                    onClick = { onPlayTrackInQueue(track, albumTracks, false) },
+                                    onLongClick = { trackToRemove = track },
+                                    onToggleFavorite = { onToggleFavorite(track) },
+                                    onPlayNext = { onPlayNext(track) },
+                                    onAddToQueue = { onAddToQueue(track) },
+                                    onAddToPlaylist = { trackForPlaylist = track },
+                                    onShowInfo = { trackForInfo = track },
+                                    onRemove = { trackToRemove = track },
+                                )
+                            }
+                        }
+                    } else {
+                        item(key = "albums_search") {
+                            GlassSearchField(
+                                query = albumSearchQuery,
+                                darkTheme = darkTheme,
+                                placeholderRes = R.string.music_album_search_placeholder,
+                                onQueryChanged = { albumSearchQuery = it },
+                            )
+                        }
+                        item(key = "albums_count_header") {
+                            val countText = if (albums.size == 1) {
+                                stringResource(R.string.music_album_count_one)
+                            } else {
+                                stringResource(R.string.music_albums_count, albums.size)
+                            }
+                            Text(
+                                text = countText,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.padding(horizontal = 6.dp),
+                            )
+                        }
+                        if (albums.isEmpty()) {
+                            item(key = "albums_empty") {
+                                GlassCard(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(22.dp),
+                                    darkTheme = darkTheme,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 32.dp, horizontal = 20.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.music_albums_empty),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            itemsIndexed(
+                                items = albums,
+                                key = { _, album -> "album_card_${album.key}" },
+                            ) { index, album ->
+                                val shape = when {
+                                    albums.size == 1 -> RoundedCornerShape(22.dp)
+                                    index == 0 -> RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+                                    index == albums.lastIndex -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 22.dp, bottomEnd = 22.dp)
+                                    else -> RoundedCornerShape(6.dp)
+                                }
+                                MusicAlbumCard(
+                                    album = album,
+                                    darkTheme = darkTheme,
+                                    shape = shape,
+                                    onClick = { selectedAlbumKey = album.key },
+                                )
+                            }
+                        }
+                    }
+                } // end MusicSection.ALBUMS
+
+                MusicSection.LIBRARIES -> {
+                    val activeLib = selectedLibrary
+                    if (activeLib != null) {
+                        val customPlaylist = (activeLib as? SelectedLibrary.CustomPlaylist)?.let { sel ->
+                            playlists.firstOrNull { it.id == sel.playlistId }
+                        }
+                        val libTracks = when (activeLib) {
+                            SelectedLibrary.Favorites -> favoriteTracks
+                            SelectedLibrary.MostPlayed -> mostPlayedTracks
+                            SelectedLibrary.RecentlyPlayed -> recentlyPlayedTracks
+                            is SelectedLibrary.CustomPlaylist -> {
+                                val uris = playlistMemberships[activeLib.playlistId].orEmpty().toSet()
+                                allTracks.filter { it.uri in uris }
+                            }
+                        }
+                        val libIcon = when (activeLib) {
+                            SelectedLibrary.Favorites -> Icons.Filled.Favorite
+                            SelectedLibrary.MostPlayed -> Icons.AutoMirrored.Outlined.TrendingUp
+                            SelectedLibrary.RecentlyPlayed -> Icons.Outlined.History
+                            is SelectedLibrary.CustomPlaylist -> Icons.AutoMirrored.Outlined.QueueMusic
+                        }
+                        val libTint = when (activeLib) {
+                            SelectedLibrary.Favorites -> Color(0xFFFF4D6D)
+                            SelectedLibrary.MostPlayed -> Color(0xFF2EC4B6)
+                            SelectedLibrary.RecentlyPlayed -> Color(0xFF7B8CFF)
+                            is SelectedLibrary.CustomPlaylist -> MarqueeAccent
+                        }
+                        val libDuration = TimeFormatter.formatDuration(
+                            libTracks.sumOf { it.durationMs.coerceAtLeast(0L) },
+                        )
+
+                        item(key = "library_detail_header") {
+                            val libTitle = when (activeLib) {
+                                SelectedLibrary.Favorites -> stringResource(R.string.music_library_favorites_title)
+                                SelectedLibrary.MostPlayed -> stringResource(R.string.music_library_most_played_title)
+                                SelectedLibrary.RecentlyPlayed -> stringResource(R.string.music_library_recent_title)
+                                is SelectedLibrary.CustomPlaylist -> customPlaylist?.name ?: stringResource(R.string.music_playlists_section)
+                            }
+                            val libSubtitle = if (libTracks.size == 1) {
+                                stringResource(R.string.music_playlist_summary_one, libDuration)
+                            } else {
+                                stringResource(R.string.music_playlist_summary_many, libTracks.size, libDuration)
+                            }
+                            MusicDetailHeaderCard(
+                                title = libTitle,
+                                subtitle = libSubtitle,
+                                backContentDescription = stringResource(R.string.cd_back_to_libraries),
+                                icon = libIcon,
+                                iconTint = libTint,
+                                darkTheme = darkTheme,
+                                showPlayActions = libTracks.isNotEmpty(),
+                                onBack = { selectedLibrary = null },
+                                onPlayAll = {
+                                    libTracks.firstOrNull()?.let { first ->
+                                        onPlayTrackInQueue(first, libTracks, false)
+                                    }
+                                },
+                                onShuffleAll = {
+                                    libTracks.firstOrNull()?.let { first ->
+                                        onPlayTrackInQueue(first, libTracks, true)
+                                    }
+                                },
+                                onRename = customPlaylist?.let { target -> { playlistToRename = target } },
+                                onDelete = customPlaylist?.let { target -> { playlistToDelete = target } },
+                            )
+                        }
+                        if (libTracks.isEmpty()) {
+                            item(key = "library_detail_empty") {
+                                val libEmptyMsg = when (activeLib) {
+                                    SelectedLibrary.Favorites -> stringResource(R.string.music_no_favorites)
+                                    SelectedLibrary.MostPlayed -> stringResource(R.string.music_no_most_played)
+                                    SelectedLibrary.RecentlyPlayed -> stringResource(R.string.music_no_recent_played)
+                                    is SelectedLibrary.CustomPlaylist -> stringResource(R.string.music_playlist_empty)
+                                }
+                                GlassCard(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(22.dp),
+                                    darkTheme = darkTheme,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 32.dp, horizontal = 20.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = libEmptyMsg,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            itemsIndexed(
+                                items = libTracks,
+                                key = { _, track -> "lib_${activeLib}_${track.uri}" },
+                            ) { index, track ->
+                                val isCurrent = playerState.currentTrack?.uri == track.uri &&
+                                    playerState.isAudioSessionActive
+                                val shape = when {
+                                    libTracks.size == 1 -> RoundedCornerShape(22.dp)
+                                    index == 0 -> RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+                                    index == libTracks.lastIndex -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 22.dp, bottomEnd = 22.dp)
+                                    else -> RoundedCornerShape(6.dp)
+                                }
+                                GlassCard(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = shape,
+                                    darkTheme = darkTheme,
+                                    blurEnabled = false,
+                                    elevation = 0.dp,
+                                ) {
                                     MusicTrackRow(
                                         track = track,
                                         isCurrent = isCurrent,
                                         isPlaying = isCurrent && playerState.isPlaying,
                                         darkTheme = darkTheme,
-                                        onClick = { onTrackClick(track) },
+                                        onClick = { onPlayTrackInQueue(track, libTracks, false) },
                                         onLongClick = { trackToRemove = track },
                                         onToggleFavorite = { onToggleFavorite(track) },
                                         onPlayNext = { onPlayNext(track) },
@@ -629,21 +959,126 @@ fun MusicTabContent(
                                         onShowInfo = { trackForInfo = track },
                                         onRemove = { trackToRemove = track },
                                     )
-                                    if (index < filteredTracks.lastIndex) {
-                                        HorizontalDivider(
-                                            modifier = Modifier.padding(start = 74.dp, end = 16.dp),
-                                            color = if (darkTheme) {
-                                                Color.White.copy(alpha = 0.08f)
-                                            } else {
-                                                Color(0xFF241F31).copy(alpha = 0.08f)
-                                            },
-                                        )
-                                    }
                                 }
                             }
                         }
+                    } else {
+                        // Favorites Library prominently at the top of Libraries
+                        item(key = "library_favorites_card") {
+                            val favCount = if (favoriteTracks.size == 1) {
+                                stringResource(R.string.music_song_count_one)
+                            } else {
+                                stringResource(R.string.music_songs_count, favoriteTracks.size)
+                            }
+                            MusicLibraryCard(
+                                title = stringResource(R.string.music_library_favorites_title),
+                                subtitle = "$favCount · ${stringResource(R.string.music_library_favorites_subtitle)}",
+                                icon = Icons.Filled.Favorite,
+                                iconTint = Color(0xFFFF4D6D),
+                                darkTheme = darkTheme,
+                                accentHighlight = true,
+                                testTag = "music_library_favorites",
+                                onClick = { selectedLibrary = SelectedLibrary.Favorites },
+                            )
+                        }
+                        item(key = "library_most_played_card") {
+                            val countText = if (mostPlayedTracks.size == 1) {
+                                stringResource(R.string.music_song_count_one)
+                            } else {
+                                stringResource(R.string.music_songs_count, mostPlayedTracks.size)
+                            }
+                            MusicLibraryCard(
+                                title = stringResource(R.string.music_library_most_played_title),
+                                subtitle = "$countText · ${stringResource(R.string.music_library_most_played_subtitle)}",
+                                icon = Icons.AutoMirrored.Outlined.TrendingUp,
+                                iconTint = Color(0xFF2EC4B6),
+                                darkTheme = darkTheme,
+                                testTag = "music_library_most_played",
+                                onClick = { selectedLibrary = SelectedLibrary.MostPlayed },
+                            )
+                        }
+                        item(key = "library_recent_card") {
+                            val countText = if (recentlyPlayedTracks.size == 1) {
+                                stringResource(R.string.music_song_count_one)
+                            } else {
+                                stringResource(R.string.music_songs_count, recentlyPlayedTracks.size)
+                            }
+                            MusicLibraryCard(
+                                title = stringResource(R.string.music_library_recent_title),
+                                subtitle = "$countText · ${stringResource(R.string.music_library_recent_subtitle)}",
+                                icon = Icons.Outlined.History,
+                                iconTint = Color(0xFF7B8CFF),
+                                darkTheme = darkTheme,
+                                testTag = "music_library_recently_played",
+                                onClick = { selectedLibrary = SelectedLibrary.RecentlyPlayed },
+                            )
+                        }
+                        item(key = "library_playlists_header") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp, start = 6.dp, end = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.music_playlists_section),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                )
+                                MusicNewPlaylistPill(
+                                    darkTheme = darkTheme,
+                                    onClick = { showCreatePlaylist = true },
+                                )
+                            }
+                        }
+                        if (playlists.isEmpty()) {
+                            item(key = "library_playlists_empty") {
+                                GlassCard(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(22.dp),
+                                    darkTheme = darkTheme,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.music_playlist_no_playlists),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(20.dp),
+                                    )
+                                }
+                            }
+                        } else {
+                            itemsIndexed(
+                                items = playlists,
+                                key = { _, playlist -> "lib_playlist_${playlist.id}" },
+                            ) { index, playlist ->
+                                val memberCount = playlistMemberships[playlist.id].orEmpty().size
+                                val countText = if (memberCount == 1) {
+                                    stringResource(R.string.music_song_count_one)
+                                } else {
+                                    stringResource(R.string.music_songs_count, memberCount)
+                                }
+                                val shape = when {
+                                    playlists.size == 1 -> RoundedCornerShape(22.dp)
+                                    index == 0 -> RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+                                    index == playlists.lastIndex -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 22.dp, bottomEnd = 22.dp)
+                                    else -> RoundedCornerShape(6.dp)
+                                }
+                                MusicLibraryCard(
+                                    title = playlist.name,
+                                    subtitle = countText,
+                                    icon = Icons.AutoMirrored.Outlined.QueueMusic,
+                                    iconTint = MarqueeAccent,
+                                    darkTheme = darkTheme,
+                                    shape = shape,
+                                    testTag = "music_library_playlist_${playlist.id}",
+                                    onClick = { selectedLibrary = SelectedLibrary.CustomPlaylist(playlist.id) },
+                                )
+                            }
+                        }
                     }
-                }
+                } // end MusicSection.LIBRARIES
+                } // end when (selectedSection)
             }
         }
     }
@@ -681,6 +1116,9 @@ fun MusicTabContent(
             darkTheme = darkTheme,
             onConfirm = {
                 onDeletePlaylist(target.id)
+                if ((selectedLibrary as? SelectedLibrary.CustomPlaylist)?.playlistId == target.id) {
+                    selectedLibrary = null
+                }
                 playlistToDelete = null
             },
             onDismiss = { playlistToDelete = null },
@@ -711,9 +1149,9 @@ fun MusicTabContent(
     }
 
     trackToRemove?.let { target ->
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { trackToRemove = null },
-            containerColor = if (darkTheme) Color(0xEC1E2330) else Color(0xF5FFFFFF),
+            darkTheme = darkTheme,
             title = { Text(stringResource(R.string.music_remove_title)) },
             text = { Text(stringResource(R.string.music_remove_message, target.title)) },
             confirmButton = {
@@ -735,7 +1173,6 @@ fun MusicTabContent(
                     Text(stringResource(R.string.action_cancel))
                 }
             },
-            shape = RoundedCornerShape(22.dp),
         )
     }
 }
@@ -896,6 +1333,7 @@ private fun MusicHeroCard(
 private fun GlassSearchField(
     query: String,
     darkTheme: Boolean,
+    placeholderRes: Int = R.string.music_search_placeholder,
     onQueryChanged: (String) -> Unit,
 ) {
     GlassCard(
@@ -925,7 +1363,7 @@ private fun GlassSearchField(
             ) {
                 if (query.isEmpty()) {
                     Text(
-                        text = stringResource(R.string.music_search_placeholder),
+                        text = stringResource(placeholderRes),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1276,8 +1714,8 @@ private fun MusicTrackRow(
             DropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
-                containerColor = if (darkTheme) Color(0xE81F2430) else Color(0xF2FFFFFF),
-                shape = RoundedCornerShape(16.dp),
+                containerColor = glassMenuContainerColor(darkTheme),
+                shape = RoundedCornerShape(20.dp),
             ) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.music_row_play_now)) },

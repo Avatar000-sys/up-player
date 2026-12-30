@@ -33,6 +33,24 @@ interface MusicTrackDao {
     @Query("UPDATE music_tracks SET playCount = playCount + 1, lastPlayedAt = :timestamp WHERE uri = :uri")
     suspend fun incrementPlayCount(uri: String, timestamp: Long = System.currentTimeMillis())
 
+    @Query("SELECT uri FROM music_tracks")
+    suspend fun getAllUris(): List<String>
+
+    @Query("SELECT * FROM music_tracks WHERE folderUri = :folderUri ORDER BY title COLLATE NOCASE ASC")
+    fun observeByFolder(folderUri: String): Flow<List<MusicTrackEntity>>
+
+    @Query("SELECT * FROM music_tracks WHERE folderUri = :folderUri")
+    suspend fun getByFolder(folderUri: String): List<MusicTrackEntity>
+
+    @Query("SELECT COUNT(*) FROM music_tracks WHERE folderUri = :folderUri")
+    suspend fun countByFolder(folderUri: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnoreAll(tracks: List<MusicTrackEntity>)
+
+    @Query("DELETE FROM music_tracks WHERE folderUri = :folderUri")
+    suspend fun deleteByFolderUri(folderUri: String)
+
     @Query("DELETE FROM music_tracks WHERE uri = :uri")
     suspend fun deleteByUri(uri: String)
 

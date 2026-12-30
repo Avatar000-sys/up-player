@@ -19,6 +19,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +48,8 @@ import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DragHandle
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Info
@@ -67,7 +70,6 @@ import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -75,11 +77,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -109,15 +112,23 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.MusicTrackEntity
 import com.example.data.PlaybackSpeeds
+import com.example.player.AudioVisualizerProcessor
 import com.example.player.MusicPlayerViewModel
 import com.example.player.MusicRepeatMode
 import com.example.player.SleepTimerOption
 import com.example.player.TimeFormatter
+import com.example.settings.MusicPlayerTheme
 import com.example.ui.player.SpeedSheet
+import com.example.ui.theme.GlassBackdropHost
 import com.example.ui.theme.GlassCircleSurface
+import com.example.ui.theme.GlassDialog
 import com.example.ui.theme.GlassMotion
+import com.example.ui.theme.GlassSheet
+import com.example.ui.theme.glassMenuContainerColor
+import com.example.ui.theme.LocalAccentOverride
 import com.example.ui.theme.LocalGlassAccent
 import com.example.ui.theme.LocalGlassSecondary
+import com.example.ui.theme.LocalIsAmoledTheme
 import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.theme.PlayerGlassPanel
 import com.example.ui.theme.PlayerOnControl
@@ -165,53 +176,38 @@ fun MusicPlayerScreen(
         }
     }
 
+    val audioBands by AudioVisualizerProcessor.bands.collectAsStateWithLifecycle()
+    val accentOverride = LocalAccentOverride.current
+    val isAmoled = LocalIsAmoledTheme.current
     val artworkBackdrop = rememberArtworkBackdrop(artworkPath = track?.albumArtPath, darkTheme = true)
-    val resolvedPalette = remember(playerTheme, artworkBackdrop.palette) {
-        playerTheme.resolvePalette(artworkBackdrop.palette)
+    val resolvedPalette = remember(playerTheme, artworkBackdrop.palette, accentOverride) {
+        playerTheme.resolvePalette(artworkBackdrop.palette, accentOverride)
     }
     val artworkPalette = rememberAnimatedArtworkPalette(resolvedPalette)
     val accentColor = artworkPalette.primary
     val secondaryColor = artworkPalette.secondary
-    val sheetSurfaceColor = if (playerTheme.isPureBlack) Color(0xF50A0A0D) else artworkPalette.deepBase.copy(alpha = 0.92f)
-
-    val pulse = if (reduceMotion || !state.isPlaying || playerTheme.usesVinylDisc) {
-        1f
+    val sheetSurfaceColor = if (isAmoled) Color(0xF50A0A0D) else artworkPalette.deepBase.copy(alpha = 0.92f)
+    val progressFraction = if (state.durationMs > 0L) {
+        (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
     } else {
-        val inf = rememberInfiniteTransition(label = "music_art_glow")
-        val v by inf.animateFloat(
-            initialValue = 0.96f,
-            targetValue = 1.04f,
-            animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Reverse),
-            label = "art_scale",
-        )
-        v
-    }
-
-    val vinylRotation = if (reduceMotion || !state.isPlaying || !playerTheme.usesVinylDisc) {
         0f
-    } else {
-        val inf = rememberInfiniteTransition(label = "vinyl_spin")
-        val deg by inf.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(14_000, easing = LinearEasing), RepeatMode.Restart),
-            label = "vinyl_degrees",
-        )
-        deg
     }
 
     CompositionLocalProvider(
         LocalGlassAccent provides accentColor,
         LocalGlassSecondary provides secondaryColor,
     ) {
-    Box(modifier = Modifier.fillMaxSize()) {
-        // Full-screen themed frosted glass backdrop
-        MusicThemeBackdrop(
-            theme = playerTheme,
-            backdrop = artworkBackdrop,
-            palette = artworkPalette,
-        )
-
+    GlassBackdropHost(
+        modifier = Modifier.fillMaxSize(),
+        background = {
+            // Full-screen themed frosted glass backdrop
+            MusicThemeBackdrop(
+                theme = playerTheme,
+                backdrop = artworkBackdrop,
+                palette = artworkPalette,
+            )
+        },
+    ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
@@ -248,7 +244,7 @@ fun MusicPlayerScreen(
 
                     PlayerGlassPanel(
                         shape = CircleShape,
-                        accentGlow = playerTheme.usesNeonRim,
+                        accentGlow = playerTheme == MusicPlayerTheme.VISUALIZER,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .clip(CircleShape)
@@ -294,8 +290,8 @@ fun MusicPlayerScreen(
                         DropdownMenu(
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false },
-                            containerColor = sheetSurfaceColor,
-                            shape = RoundedCornerShape(18.dp),
+                            containerColor = glassMenuContainerColor(darkTheme = true),
+                            shape = RoundedCornerShape(20.dp),
                         ) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.music_menu_add_songs), color = PlayerOnControl) },
@@ -364,39 +360,13 @@ fun MusicPlayerScreen(
 
                 Spacer(modifier = Modifier.weight(0.5f))
 
-                // Album art showcase (transforms for Vinyl Noir, Midnight Neon, and Pure Obsidian themes)
-                val artShape = if (playerTheme.usesVinylDisc) CircleShape else RoundedCornerShape(32.dp)
-                val artBorderBrush = when {
-                    playerTheme.usesNeonRim -> Brush.linearGradient(
-                        listOf(accentColor, secondaryColor, accentColor)
-                    )
-                    playerTheme.isPureBlack -> Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.08f))
-                    )
-                    else -> Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.48f),
-                            accentColor.copy(alpha = 0.28f),
-                            Color.White.copy(alpha = 0.08f),
-                        )
-                    )
-                }
-                val artElevation = when {
-                    playerTheme.isPureBlack -> 0.dp
-                    playerTheme.usesNeonRim && state.isPlaying -> 36.dp
-                    state.isPlaying -> 30.dp
-                    else -> 14.dp
-                }
+                // Interactive Now Playing Theme Stage (Classic, CD, Vinyl, Cassette, Visualizer, Minimal)
                 Box(
                     modifier = Modifier
-                        .widthIn(max = 310.dp)
-                        .fillMaxWidth(0.84f)
-                        .aspectRatio(1f)
+                        .widthIn(max = 320.dp)
+                        .fillMaxWidth(0.86f)
                         .graphicsLayer {
-                            scaleX = pulse
-                            scaleY = pulse
                             translationX = artDragOffsetX * 0.35f
-                            rotationZ = vinylRotation
                         }
                         .pointerInput(track?.uri) {
                             if (track == null) return@pointerInput
@@ -415,52 +385,25 @@ fun MusicPlayerScreen(
                                 },
                             )
                         }
-                        .shadow(
-                            elevation = artElevation,
-                            shape = artShape,
-                            ambientColor = accentColor.copy(alpha = if (playerTheme.usesNeonRim) 0.78f else 0.62f),
-                            spotColor = secondaryColor.copy(alpha = if (playerTheme.usesNeonRim) 0.72f else 0.52f),
-                        )
-                        .clip(artShape)
-                        .background(
-                            if (playerTheme.isPureBlack) {
-                                Brush.linearGradient(listOf(Color(0xFF101014), Color(0xFF060608)))
-                            } else {
-                                Brush.linearGradient(
-                                    listOf(
-                                        secondaryColor.copy(alpha = 0.42f),
-                                        artworkPalette.deepBase,
-                                        accentColor.copy(alpha = 0.28f),
-                                    )
-                                )
-                            }
-                        )
-                        .border(
-                            width = if (playerTheme.usesNeonRim) 2.2.dp else 1.5.dp,
-                            brush = artBorderBrush,
-                            shape = artShape,
-                        )
                         .testTag("music_album_art"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (artBitmap != null) {
-                        Image(
-                            bitmap = artBitmap,
-                            contentDescription = track?.let { stringResource(R.string.cd_album_art, it.title) },
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Outlined.MusicNote,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.72f),
-                            modifier = Modifier.size(96.dp),
-                        )
-                    }
-                    if (playerTheme.usesVinylDisc) {
-                        VinylDiscOverlay(accentColor = accentColor)
-                    }
+                    NowPlayingThemeStage(
+                        theme = playerTheme,
+                        title = track?.title ?: stringResource(R.string.music_title),
+                        artist = track?.displayArtist ?: stringResource(R.string.music_unknown_artist),
+                        album = track?.album,
+                        formatBadge = track?.formatBadge,
+                        artworkBitmap = artBitmap,
+                        isPlaying = state.isPlaying,
+                        progressFraction = progressFraction,
+                        audioBands = audioBands,
+                        accentColor = accentColor,
+                        secondaryColor = secondaryColor,
+                        deepBaseColor = artworkPalette.deepBase,
+                        isPreview = false,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
                 if (track != null) {
                     Spacer(modifier = Modifier.height(8.dp))
@@ -473,7 +416,7 @@ fun MusicPlayerScreen(
 
                 Spacer(modifier = Modifier.weight(0.5f))
 
-                // Track title & metadata
+                // Track title & metadata (hidden on Minimal since Minimal already shows oversized typography)
                 Column(
                     modifier = Modifier
                         .widthIn(max = 460.dp)
@@ -481,31 +424,33 @@ fun MusicPlayerScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(
-                        text = track?.title ?: stringResource(R.string.music_title),
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = PlayerOnControl,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = track?.displayArtist ?: stringResource(R.string.music_unknown_artist),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = PlayerOnControlMuted,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val albumText = track?.album
-                    if (!albumText.isNullOrBlank()) {
+                    if (playerTheme != MusicPlayerTheme.MINIMAL) {
                         Text(
-                            text = albumText,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = PlayerOnControlMuted.copy(alpha = 0.7f),
+                            text = track?.title ?: stringResource(R.string.music_title),
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = PlayerOnControl,
+                            textAlign = TextAlign.Center,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        Text(
+                            text = track?.displayArtist ?: stringResource(R.string.music_unknown_artist),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = PlayerOnControlMuted,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val albumText = track?.album
+                        if (!albumText.isNullOrBlank()) {
+                            Text(
+                                text = albumText,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = PlayerOnControlMuted.copy(alpha = 0.7f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                     track?.formatBadge?.let { badge ->
                         Spacer(modifier = Modifier.height(4.dp))
@@ -836,6 +781,7 @@ fun MusicPlayerScreen(
             artworkPalette = artworkBackdrop.palette,
             sheetColor = sheetSurfaceColor,
             accentColor = accentColor,
+            accentOverride = accentOverride,
             onSelect = { selectedTheme ->
                 viewModel.setMusicPlayerTheme(selectedTheme)
                 showThemeSheet = false
@@ -992,18 +938,15 @@ private fun SleepTimerSheet(
     onSelect: (SleepTimerOption) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
+    GlassSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = sheetColor,
+        darkTheme = true,
+        containerTint = sheetColor,
         contentColor = PlayerOnControl,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1013,7 +956,7 @@ private fun SleepTimerSheet(
                 color = PlayerOnControl,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
             )
-            PlayerGlassPanel(shape = RoundedCornerShape(18.dp)) {
+            PlayerGlassPanel(shape = RoundedCornerShape(20.dp)) {
                 Column {
                     SleepTimerOption.entries.forEachIndexed { index, option ->
                         val label = when (option) {
@@ -1062,18 +1005,20 @@ private fun QueueSheet(
     onRemoveIndex: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val rowStepPx = remember(density) { with(density) { 64.dp.toPx() } }
+    var draggingIndex by remember { mutableStateOf<Int?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+
+    GlassSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = sheetColor,
+        darkTheme = true,
+        containerTint = sheetColor,
         contentColor = PlayerOnControl,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1093,68 +1038,156 @@ private fun QueueSheet(
             } else {
                 PlayerGlassPanel(shape = RoundedCornerShape(18.dp)) {
                     LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                        itemsIndexed(queue) { index, item ->
+                        itemsIndexed(
+                            items = queue,
+                            key = { idx, item -> "${item.uri}_$idx" },
+                        ) { index, item ->
                             val isCurrent = item.uri == currentUri
-                            Row(
+                            val isDragging = draggingIndex == index
+                            val dismissState = rememberSwipeToDismissBoxState(
+                                confirmValueChange = { value ->
+                                    if (value == SwipeToDismissBoxValue.EndToStart) {
+                                        onRemoveIndex(index)
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                },
+                            )
+                            SwipeToDismissBox(
+                                state = dismissState,
+                                enableDismissFromStartToEnd = false,
+                                enableDismissFromEndToStart = true,
+                                backgroundContent = {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color(0xFFD32F2F).copy(alpha = 0.85f))
+                                            .padding(horizontal = 20.dp),
+                                        contentAlignment = Alignment.CenterEnd,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.DeleteOutline,
+                                            contentDescription = stringResource(R.string.cd_remove_from_queue),
+                                            tint = Color.White,
+                                        )
+                                    }
+                                },
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onJumpToIndex(index) }
-                                    .padding(start = 16.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                    .graphicsLayer {
+                                        translationY = if (isDragging) dragOffsetY else 0f
+                                        shadowElevation = if (isDragging) 12f else 0f
+                                    }
+                                    .background(
+                                        if (isDragging) Color.White.copy(alpha = 0.12f) else Color.Transparent,
+                                    ),
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.title,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = if (isCurrent) accentColor else PlayerOnControl,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "${item.displayArtist} · ${TimeFormatter.formatDuration(item.durationMs)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = PlayerOnControlMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                if (queue.size > 1) {
-                                    IconButton(
-                                        onClick = { onMoveItem(index, index - 1) },
-                                        enabled = index > 0,
-                                        modifier = Modifier.testTag("queue_move_up_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.KeyboardArrowUp,
-                                            contentDescription = stringResource(R.string.cd_move_up),
-                                            tint = if (index > 0) PlayerOnControlMuted else PlayerOnControlMuted.copy(alpha = 0.28f),
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { onMoveItem(index, index + 1) },
-                                        enabled = index < queue.lastIndex,
-                                        modifier = Modifier.testTag("queue_move_down_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.KeyboardArrowDown,
-                                            contentDescription = stringResource(R.string.cd_move_down),
-                                            tint = if (index < queue.lastIndex) PlayerOnControlMuted else PlayerOnControlMuted.copy(alpha = 0.28f),
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                }
-                                IconButton(
-                                    onClick = { onRemoveIndex(index) },
-                                    modifier = Modifier.testTag("queue_remove_button"),
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(if (isDragging) Color(0xFF232838) else Color.Transparent)
+                                        .clickable { onJumpToIndex(index) }
+                                        .padding(start = 6.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Close,
-                                        contentDescription = stringResource(R.string.cd_remove_from_queue),
-                                        tint = PlayerOnControlMuted,
-                                        modifier = Modifier.size(18.dp),
-                                    )
+                                    // Drag handle for drag-to-reorder
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .pointerInput(index, queue.size) {
+                                                detectDragGestures(
+                                                    onDragStart = {
+                                                        draggingIndex = index
+                                                        dragOffsetY = 0f
+                                                    },
+                                                    onDragEnd = {
+                                                        draggingIndex = null
+                                                        dragOffsetY = 0f
+                                                    },
+                                                    onDragCancel = {
+                                                        draggingIndex = null
+                                                        dragOffsetY = 0f
+                                                    },
+                                                    onDrag = { change, dragAmount ->
+                                                        change.consume()
+                                                        val currentIdx = draggingIndex ?: return@detectDragGestures
+                                                        dragOffsetY += dragAmount.y
+                                                        if (dragOffsetY > rowStepPx && currentIdx < queue.lastIndex) {
+                                                            onMoveItem(currentIdx, currentIdx + 1)
+                                                            draggingIndex = currentIdx + 1
+                                                            dragOffsetY -= rowStepPx
+                                                        } else if (dragOffsetY < -rowStepPx && currentIdx > 0) {
+                                                            onMoveItem(currentIdx, currentIdx - 1)
+                                                            draggingIndex = currentIdx - 1
+                                                            dragOffsetY += rowStepPx
+                                                        }
+                                                    },
+                                                )
+                                            }
+                                            .testTag("queue_drag_handle_$index"),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.DragHandle,
+                                            contentDescription = stringResource(R.string.cd_drag_to_reorder),
+                                            tint = if (isDragging) accentColor else PlayerOnControlMuted,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.title,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = if (isCurrent) accentColor else PlayerOnControl,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${item.displayArtist} · ${TimeFormatter.formatDuration(item.durationMs)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = PlayerOnControlMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (queue.size > 1) {
+                                        IconButton(
+                                            onClick = { onMoveItem(index, index - 1) },
+                                            enabled = index > 0,
+                                            modifier = Modifier.testTag("queue_move_up_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.KeyboardArrowUp,
+                                                contentDescription = stringResource(R.string.cd_move_up),
+                                                tint = if (index > 0) PlayerOnControlMuted else PlayerOnControlMuted.copy(alpha = 0.28f),
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onMoveItem(index, index + 1) },
+                                            enabled = index < queue.lastIndex,
+                                            modifier = Modifier.testTag("queue_move_down_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.KeyboardArrowDown,
+                                                contentDescription = stringResource(R.string.cd_move_down),
+                                                tint = if (index < queue.lastIndex) PlayerOnControlMuted else PlayerOnControlMuted.copy(alpha = 0.28f),
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { onRemoveIndex(index) },
+                                        modifier = Modifier.testTag("queue_remove_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Close,
+                                            contentDescription = stringResource(R.string.cd_remove_from_queue),
+                                            tint = PlayerOnControlMuted,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
                             }
                             if (index < queue.lastIndex) {
@@ -1176,16 +1209,12 @@ internal fun SongInfoDialog(
     darkTheme: Boolean = true,
 ) {
     val unknown = stringResource(R.string.info_unknown)
-    val container = if (darkTheme) Color(0xEC171B26) else Color(0xF5FFFFFF)
     val titleColor = if (darkTheme) PlayerOnControl else MaterialTheme.colorScheme.onSurface
     val mutedColor = if (darkTheme) PlayerOnControlMuted else MaterialTheme.colorScheme.onSurfaceVariant
     val buttonColor = LocalGlassAccent.current
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onDismiss,
-        containerColor = container,
-        titleContentColor = titleColor,
-        textContentColor = titleColor,
-        shape = RoundedCornerShape(22.dp),
+        darkTheme = darkTheme,
         title = { Text(stringResource(R.string.music_song_info_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

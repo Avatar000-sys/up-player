@@ -61,7 +61,6 @@
     <string name="player_resumed_at">Resumed from %1$s</string>
     <string name="player_play_from_start">Play from start</string>
     <string name="player_buffering">Buffering…</string>
-    <string name="player_unknown_duration_notice">Duration unknown — seeking may be limited.</string>
     <string name="player_brightness">Brightness</string>
     <string name="player_volume">Volume</string>
     <string name="player_muted">Muted</string>
@@ -108,6 +107,8 @@
     <string name="settings_skip_subtitle">%1$d seconds per skip or double-tap</string>
     <string name="settings_background_audio_title">Background audio</string>
     <string name="settings_background_audio_subtitle">Keep playing audio when leaving P.U Player</string>
+    <string name="settings_auto_rotate_title">Auto-rotate video</string>
+    <string name="settings_auto_rotate_subtitle">Rotate the video automatically to match your device position</string>
     <string name="settings_section_controls">Controls</string>
     <string name="settings_gestures_title">Touch gestures</string>
     <string name="settings_gestures_subtitle">Swipe to scrub, adjust brightness and volume, pinch, or hold for 2×</string>
@@ -135,7 +136,7 @@
     <string name="about_title">About</string>
     <string name="about_version">Version %1$s</string>
     <string name="about_inspired">Inspired by GNOME Showtime</string>
-    <string name="about_description">A simple, private, completely offline video player designed to put your video first with zero clutter, no internet access, and no ads.</string>
+    <string name="about_description">A simple, private video and music player with local library playback plus direct online stream and IPTV playlist support, zero clutter, and no ads.</string>
     <string name="about_licenses">Open Source Licenses</string>
     <string name="about_licenses_body">P.U Player uses open-source libraries licensed under the Apache License 2.0:\n\n• AndroidX Media3 (ExoPlayer &amp; MediaSession) — Apache 2.0\n• Jetpack Compose &amp; Material 3 — Apache 2.0\n• AndroidX Room &amp; DataStore — Apache 2.0\n• AndroidX Navigation Compose — Apache 2.0\n• Kotlin Coroutines &amp; Serialization — Apache 2.0\n\nNo third-party analytics, ad SDKs, or networking libraries are included.</string>
 
@@ -271,6 +272,27 @@
     <string name="music_stats_favorites">%1$d favorites</string>
     <string name="music_stats_plays">%1$d plays</string>
 
+    <string name="music_section_songs">Songs</string>
+    <string name="music_section_albums">Albums</string>
+    <string name="music_section_libraries">Libraries</string>
+    <string name="music_albums_empty">No matching albums found</string>
+    <string name="music_album_search_placeholder">Search albums, artists, or songs…</string>
+    <string name="music_library_favorites_title">Favorites</string>
+    <string name="music_library_favorites_subtitle">Your favorite songs in one place</string>
+    <string name="music_library_most_played_title">Most Played</string>
+    <string name="music_library_most_played_subtitle">Songs you listen to most often</string>
+    <string name="music_library_recent_title">Recently Played</string>
+    <string name="music_library_recent_subtitle">Jump back into what you played last</string>
+    <string name="music_playlists_section">Playlists</string>
+    <string name="music_album_count_one">1 album</string>
+    <string name="music_albums_count">%1$d albums</string>
+    <string name="cd_back_to_albums">Back to albums</string>
+    <string name="cd_back_to_libraries">Back to libraries</string>
+    <string name="settings_add_songs_title">Add songs…</string>
+    <string name="settings_add_songs_subtitle">Pick audio files to add to your Music library</string>
+    <string name="settings_add_videos_title">Add videos…</string>
+    <string name="settings_add_videos_subtitle">Pick video files to add to your Video library</string>
+
     <string name="cd_equalizer">Equalizer</string>
     <string name="cd_move_up">Move up in queue</string>
     <string name="cd_move_down">Move down in queue</string>
@@ -305,6 +327,7 @@
     <string name="player_sleep_end_active">Stops after this video</string>
     <string name="cd_step_back_frame">Previous frame</string>
     <string name="cd_step_forward_frame">Next frame</string>
+    <string name="player_frame_label">Frame</string>
     <string name="cd_clear_ab_loop">Clear A–B loop</string>
 
     <string name="video_filter_all">All</string>
@@ -401,4 +424,127 @@
     <string name="music_theme_neon_desc">Magenta &amp; cyan dual-rim glow</string>
     <string name="music_theme_obsidian">Pure Obsidian</string>
     <string name="music_theme_obsidian_desc">OLED black &amp; crisp silver frost</string>
+
+    <!-- Section 11.1 Folder Import -->
+    <string name="welcome_add_folder_button">Add Folder</string>
+    <string name="video_sort_date">Date</string>
+    <string name="folder_scan_progress_title">Scanning %1$s…</string>
+    <string name="folder_scan_files_found">%1$d files found</string>
+    <string name="folder_scan_enriching">Reading tags &amp; artwork (%1$d/%2$d)</string>
+    <string name="folder_scan_summary_added">Added %1$d audio &amp; %2$d video files from %3$s</string>
+    <string name="folder_scan_summary_skipped"> · skipped %1$d duplicate, %2$d unreadable</string>
+    <string name="folder_scan_summary_cancelled">Scan cancelled · saved %1$d files from %2$s</string>
+    <string name="folder_scan_summary_none">No new supported files found in %1$s</string>
+    <string name="settings_section_folders">Folders</string>
+    <string name="settings_folders_empty">No folders imported yet. Add a folder to scan audio and video files automatically.</string>
+    <string name="settings_folders_add">Add Folder</string>
+    <string name="settings_folders_rescan">Rescan</string>
+    <string name="settings_folders_remove_title">Remove folder?</string>
+    <string name="settings_folders_remove_message">Remove \"%1$s\" and its %2$d entries from P.U Player? Files on your phone will NOT be deleted.</string>
+    <string name="settings_folders_removed">Removed \"%1$s\" from library</string>
+    <string name="folder_item_counts">%1$d audio · %2$d video</string>
+    <string name="folder_last_scanned">Last scanned %1$s</string>
+    <string name="cd_rescan_folder">Rescan folder %1$s</string>
+    <string name="cd_remove_folder">Remove folder %1$s</string>
+
+    <!-- Section 11.2 4-Tab Library -->
+    <string name="tab_videos">Videos</string>
+    <string name="tab_folders">Folders</string>
+    <string name="tab_recent">Recent</string>
+    <string name="folders_tab_title">Media Folders</string>
+    <string name="folders_tab_subtitle">Scan device folders recursively for audio and video files</string>
+    <string name="folders_empty_detail">No playable audio or video files were found in this folder.</string>
+    <string name="recent_empty_title">Nothing played yet</string>
+    <string name="recent_empty_subtitle">Videos and songs you play will appear here for quick access.</string>
+    <string name="recent_videos_section">Recent Videos</string>
+    <string name="recent_music_section">Recent Music</string>
+
+    <!-- Section 11.3 Music Queue & Video Queue -->
+    <string name="cd_drag_to_reorder">Drag to reorder</string>
+    <string name="cd_previous_video">Previous video</string>
+    <string name="cd_next_video">Next video</string>
+    <string name="video_queue_position">%1$d / %2$d</string>
+
+    <!-- Section 11.4 Now Playing Canvas Themes -->
+    <string name="music_theme_classic">Classic</string>
+    <string name="music_theme_classic_desc">Large square album artwork</string>
+    <string name="music_theme_cd">CD</string>
+    <string name="music_theme_cd_desc">Silver rainbow disc with center label</string>
+    <string name="music_theme_vinyl">Vinyl</string>
+    <string name="music_theme_vinyl_desc">Grooved record &amp; moving tonearm</string>
+    <string name="music_theme_cassette">Cassette</string>
+    <string name="music_theme_cassette_desc">Turning reels with song title label</string>
+    <string name="music_theme_visualizer">Visualizer</string>
+    <string name="music_theme_visualizer_desc">Bars reacting to playback audio</string>
+    <string name="music_theme_minimal">Minimal</string>
+    <string name="music_theme_minimal_desc">Large typography without artwork</string>
+    <string name="settings_now_playing_themes_hint">Tap a theme to preview and apply instantly</string>
+
+    <!-- Section 11.5 App Colors & AMOLED -->
+    <string name="settings_theme_amoled">AMOLED</string>
+    <string name="settings_accent_title">Accent color</string>
+    <string name="settings_accent_subtitle">Current: %1$s</string>
+    <string name="accent_blue">Blue</string>
+    <string name="accent_purple">Purple</string>
+    <string name="accent_green">Green</string>
+    <string name="accent_orange">Orange</string>
+    <string name="accent_red">Red</string>
+    <string name="accent_artwork">Artwork</string>
+    <string name="cd_accent_option">Accent color %1$s</string>
+
+    <!-- Section 12 Pure Glass -->
+    <string name="settings_glass_intensity_title">Glass intensity</string>
+    <string name="settings_glass_intensity_subtitle">Current: %1$s</string>
+    <string name="glass_intensity_clear">Clear</string>
+    <string name="glass_intensity_balanced">Balanced</string>
+    <string name="glass_intensity_frosted">Frosted</string>
+    <string name="settings_reduce_transparency_title">Reduce transparency</string>
+    <string name="settings_reduce_transparency_subtitle">Use solid surfaces for maximum readability and performance</string>
+
+    <!-- Automatic device storage scan -->
+    <string name="device_scan_dialog_title">Scan device storage?</string>
+    <string name="device_scan_dialog_message">P.U Player can automatically find all music and videos on your device and add them to Music and Videos. Everything stays offline on your phone and no files are ever deleted.</string>
+    <string name="device_scan_dialog_confirm">Scan Device</string>
+    <string name="device_scan_dialog_later">Not Now</string>
+    <string name="settings_scan_device_storage">Scan device storage</string>
+    <string name="settings_scan_device_storage_subtitle">Find all music and videos across your phone</string>
+    <string name="device_scan_permission_denied">Storage permission denied. You can scan anytime from Settings or Folders.</string>
+
+    <!-- Online Streams & IPTV -->
+    <string name="tab_streams">Streams</string>
+    <string name="streams_header_title">Online Streams &amp; IPTV</string>
+    <string name="streams_header_subtitle">Play HTTP, HTTPS, HLS (.m3u8), DASH (.mpd), RTSP links or import IPTV M3U playlists</string>
+    <string name="streams_url_placeholder">Paste stream or .m3u/.m3u8 link…</string>
+    <string name="streams_name_placeholder">Title or playlist name (optional)</string>
+    <string name="streams_play_button">Play</string>
+    <string name="streams_import_m3u_button">Import M3U</string>
+    <string name="streams_import_file_button">Open .m3u File</string>
+    <string name="streams_filter_all">All</string>
+    <string name="streams_filter_favorites">Favorites</string>
+    <string name="streams_filter_direct">Direct Links</string>
+    <string name="streams_search_placeholder">Search channels or groups…</string>
+    <string name="streams_empty_title">No streams or IPTV lists yet</string>
+    <string name="streams_empty_subtitle">Paste a stream link above to watch live or import an M3U playlist to browse channels by category.</string>
+    <string name="streams_no_results">No matching channels found</string>
+    <string name="streams_imported_playlist">Imported %1$d channels into \"%2$s\"</string>
+    <string name="streams_imported_skipped"> (%1$d skipped)</string>
+    <string name="streams_invalid_url">Enter a valid http://, https://, or rtsp:// stream link.</string>
+    <string name="streams_playlist_refresh">Refresh playlist</string>
+    <string name="streams_playlist_delete_title">Delete playlist?</string>
+    <string name="streams_playlist_delete_message">Remove \"%1$s\" and its %2$d channels from P.U Player?</string>
+    <string name="streams_playlist_deleted">Deleted playlist \"%1$s\"</string>
+    <string name="streams_channel_removed">Removed \"%1$s\"</string>
+    <string name="streams_copy_url">Copy link</string>
+    <string name="streams_url_copied">Stream link copied</string>
+    <string name="streams_live_badge">LIVE</string>
+    <string name="streams_playlists_section">IPTV Playlists</string>
+    <string name="streams_channels_count">%1$d channels</string>
+    <string name="streams_group_all">All Groups</string>
+    <string name="error_title_network">Stream unavailable</string>
+    <string name="error_msg_network">Could not load this stream. Check your internet connection or verify that the link is online and playable.</string>
+    <string name="stream_invalid_url">Invalid stream link. Use http://, https://, or rtsp://.</string>
+    <string name="cd_refresh_playlist">Refresh playlist %1$s</string>
+    <string name="cd_delete_playlist">Delete playlist %1$s</string>
+    <string name="cd_stream_options">Stream options</string>
+    <string name="cd_paste_url">Paste link from clipboard</string>
 </resources>

@@ -1,6 +1,7 @@
 package com.example.ui.player
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -34,14 +35,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.VideoScaleMode
@@ -56,9 +61,79 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
+enum class DoubleTapZone {
+    LEFT,
+    CENTER,
+    RIGHT,
+}
+
+object DoubleTapSeekZones {
+    const val DOUBLE_TAP_SEEK_SECONDS = 10
+    const val CHAIN_SEEK_WINDOW_MS = 950L
+    const val LEFT_ZONE_END_FRACTION = 0.38f
+    const val RIGHT_ZONE_START_FRACTION = 0.62f
+
+    fun classify(xPx: Float, widthPx: Float): DoubleTapZone {
+        if (widthPx <= 0f) return DoubleTapZone.CENTER
+        val fraction = (xPx / widthPx).coerceIn(0f, 1f)
+        return when {
+            fraction < LEFT_ZONE_END_FRACTION -> DoubleTapZone.LEFT
+            fraction > RIGHT_ZONE_START_FRACTION -> DoubleTapZone.RIGHT
+            else -> DoubleTapZone.CENTER
+        }
+    }
+}
+
+class DoubleTapSeekAccumulator(
+    private val windowMs: Long = DoubleTapSeekZones.CHAIN_SEEK_WINDOW_MS,
+) {
+    private var lastIsForward: Boolean? = null
+    private var lastTimestampMs: Long = 0L
+    private var totalSeconds: Int = 0
+    private var pulseCount: Int = 0
+
+    data class SeekAccumulation(
+        val isForward: Boolean,
+        val totalSeconds: Int,
+        val pulse: Int,
+    )
+
+    fun registerSeek(
+        isForward: Boolean,
+        stepSeconds: Int,
+        nowMs: Long,
+    ): SeekAccumulation {
+        val safeStep = stepSeconds.coerceAtLeast(1)
+        val withinWindow = lastTimestampMs > 0L && (nowMs - lastTimestampMs) in 0L..windowMs
+        if (withinWindow && lastIsForward == isForward) {
+            totalSeconds += safeStep
+        } else {
+            totalSeconds = safeStep
+            lastIsForward = isForward
+        }
+        lastTimestampMs = nowMs
+        pulseCount++
+        return SeekAccumulation(
+            isForward = isForward,
+            totalSeconds = totalSeconds,
+            pulse = pulseCount,
+        )
+    }
+
+    fun reset() {
+        lastIsForward = null
+        lastTimestampMs = 0L
+        totalSeconds = 0
+    }
+}
+
 sealed interface GestureOverlayState {
     data object None : GestureOverlayState
-    data class DoubleTapSeek(val isForward: Boolean, val seconds: Int) : GestureOverlayState
+    data class DoubleTapSeek(
+        val isForward: Boolean,
+        val seconds: Int,
+        val pulse: Int = 0,
+    ) : GestureOverlayState
     data class ScrubPreview(val targetMs: Long, val deltaMs: Long) : GestureOverlayState
     data class Brightness(val fraction: Float) : GestureOverlayState
     data class Volume(val fraction: Float) : GestureOverlayState
@@ -72,6 +147,8 @@ suspend fun PointerInputScope.detectPlayerGestures(
     edgeGuardPx: Float,
     longPressTimeoutMs: Long = 420L,
     doubleTapTimeoutMs: Long = 260L,
+    chainSeekWindowMs: Long = DoubleTapSeekZones.CHAIN_SEEK_WINDOW_MS,
+    clockMs: () -> Long = { System.currentTimeMillis() },
     onSingleTap: () -> Unit,
     onDoubleTapLeft: () -> Unit,
     onDoubleTapCenter: () -> Unit,
@@ -87,7 +164,9 @@ suspend fun PointerInputScope.detectPlayerGestures(
     onPinchToggle: () -> Unit,
 ) = coroutineScope {
     var lastTapTime = 0L
-    var lastTapX = 0f
+    var lastTapZone: DoubleTapZone? = null
+    var lastSeekChainTime = 0L
+    var lastSeekChainZone: DoubleTapZone? = null
     var pendingSingleTapJob: kotlinx.coroutines.Job? = null
 
     awaitEachGesture {
@@ -205,25 +284,50 @@ suspend fun PointerInputScope.detectPlayerGestures(
             GestureMode.PINCH -> Unit
             GestureMode.NONE -> {
                 if (!anyMoved) {
-                    val now = System.currentTimeMillis()
-                    val isDoubleTap = (now - lastTapTime) < doubleTapTimeoutMs &&
-                        abs(startPos.x - lastTapX) < width * 0.35f
-                    if (isDoubleTap) {
-                        pendingSingleTapJob?.cancel()
-                        lastTapTime = 0L
-                        val zone = startPos.x / width
-                        when {
-                            zone < 0.33f -> onDoubleTapLeft()
-                            zone > 0.67f -> onDoubleTapRight()
-                            else -> onDoubleTapCenter()
+                    val now = clockMs()
+                    val zone = DoubleTapSeekZones.classify(startPos.x, width)
+                    val isChainTap = zone != DoubleTapZone.CENTER &&
+                        lastSeekChainZone == zone &&
+                        lastSeekChainTime > 0L &&
+                        (now - lastSeekChainTime) in 0L..chainSeekWindowMs
+                    val isDoubleTap = !isChainTap &&
+                        lastTapTime > 0L &&
+                        (now - lastTapTime) < doubleTapTimeoutMs &&
+                        lastTapZone == zone
+
+                    when {
+                        isChainTap || isDoubleTap -> {
+                            pendingSingleTapJob?.cancel()
+                            lastTapTime = 0L
+                            lastTapZone = null
+                            when (zone) {
+                                DoubleTapZone.LEFT -> {
+                                    lastSeekChainTime = now
+                                    lastSeekChainZone = DoubleTapZone.LEFT
+                                    onDoubleTapLeft()
+                                }
+                                DoubleTapZone.RIGHT -> {
+                                    lastSeekChainTime = now
+                                    lastSeekChainZone = DoubleTapZone.RIGHT
+                                    onDoubleTapRight()
+                                }
+                                DoubleTapZone.CENTER -> {
+                                    lastSeekChainTime = 0L
+                                    lastSeekChainZone = null
+                                    onDoubleTapCenter()
+                                }
+                            }
                         }
-                    } else {
-                        lastTapTime = now
-                        lastTapX = startPos.x
-                        pendingSingleTapJob?.cancel()
-                        pendingSingleTapJob = launch {
-                            delay(doubleTapTimeoutMs)
-                            onSingleTap()
+                        else -> {
+                            lastSeekChainTime = 0L
+                            lastSeekChainZone = null
+                            lastTapTime = now
+                            lastTapZone = zone
+                            pendingSingleTapJob?.cancel()
+                            pendingSingleTapJob = launch {
+                                delay(doubleTapTimeoutMs)
+                                onSingleTap()
+                            }
                         }
                     }
                 }
@@ -258,53 +362,82 @@ fun GestureFeedbackOverlay(
             modifier = Modifier.fillMaxSize(),
         ) {
             seekState?.let { seek ->
+                val pulseScale = remember { Animatable(1f) }
+                LaunchedEffect(seek.pulse, reduceMotion) {
+                    if (!reduceMotion) {
+                        pulseScale.snapTo(1.18f)
+                        pulseScale.animateTo(1f, animationSpec = tween(220))
+                    } else {
+                        pulseScale.snapTo(1f)
+                    }
+                }
+
                 Row(modifier = Modifier.fillMaxSize()) {
-                    if (seek.isForward) Box(modifier = Modifier.weight(1f))
+                    if (seek.isForward) Box(modifier = Modifier.weight(1.15f))
                     Box(
                         modifier = Modifier
-                            .weight(0.9f)
+                            .weight(0.85f)
                             .fillMaxHeight()
                             .clip(
                                 RoundedCornerShape(
-                                    topStart = if (seek.isForward) 160.dp else 0.dp,
-                                    bottomStart = if (seek.isForward) 160.dp else 0.dp,
-                                    topEnd = if (seek.isForward) 0.dp else 160.dp,
-                                    bottomEnd = if (seek.isForward) 0.dp else 160.dp,
+                                    topStart = if (seek.isForward) 180.dp else 0.dp,
+                                    bottomStart = if (seek.isForward) 180.dp else 0.dp,
+                                    topEnd = if (seek.isForward) 0.dp else 180.dp,
+                                    bottomEnd = if (seek.isForward) 0.dp else 180.dp,
                                 )
                             )
                             .background(
                                 Brush.horizontalGradient(
                                     colors = if (seek.isForward) {
-                                        listOf(MarqueeAccent.copy(alpha = 0.08f), Color.White.copy(alpha = 0.22f))
+                                        listOf(
+                                            MarqueeAccent.copy(alpha = 0.06f),
+                                            Color.White.copy(alpha = 0.24f),
+                                        )
                                     } else {
-                                        listOf(Color.White.copy(alpha = 0.22f), MarqueeAccent.copy(alpha = 0.08f))
+                                        listOf(
+                                            Color.White.copy(alpha = 0.24f),
+                                            MarqueeAccent.copy(alpha = 0.06f),
+                                        )
                                     }
                                 )
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        PlayerGlassPanel(
+                            shape = CircleShape,
+                            strong = true,
+                            accentGlow = true,
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = pulseScale.value
+                                scaleY = pulseScale.value
+                            },
                         ) {
-                            Icon(
-                                imageVector = if (seek.isForward) {
-                                    Icons.Outlined.FastForward
-                                } else {
-                                    Icons.Outlined.FastRewind
-                                },
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(38.dp),
-                            )
-                            Text(
-                                text = if (seek.isForward) "+${seek.seconds}s" else "-${seek.seconds}s",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Color.White,
-                            )
+                            Column(
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (seek.isForward) {
+                                        Icons.Outlined.FastForward
+                                    } else {
+                                        Icons.Outlined.FastRewind
+                                    },
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(34.dp),
+                                )
+                                Text(
+                                    text = if (seek.isForward) "+${seek.seconds}s" else "-${seek.seconds}s",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = Color.White,
+                                )
+                            }
                         }
                     }
-                    if (!seek.isForward) Box(modifier = Modifier.weight(1f))
+                    if (!seek.isForward) Box(modifier = Modifier.weight(1.15f))
                 }
             }
         }

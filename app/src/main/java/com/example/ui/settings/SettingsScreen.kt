@@ -10,14 +10,18 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,14 +31,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -45,7 +55,6 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -62,46 +71,65 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.DeviceMediaPermissions
+import com.example.data.MediaFolderEntity
+import com.example.settings.AccentColorOption
 import com.example.settings.AppSettings
+import com.example.settings.GlassIntensity
+import com.example.settings.MusicPlayerTheme
 import com.example.settings.SettingsViewModel
 import com.example.settings.ThemeMode
+import com.example.ui.folders.ScanProgressBanner
 import com.example.ui.music.MusicPlayerThemeSheet
+import com.example.ui.music.NowPlayingThemeStage
+import com.example.ui.music.descriptionRes
 import com.example.ui.music.labelRes
 import com.example.ui.music.resolvePalette
 import com.example.ui.theme.AmbientGlassBackdrop
 import com.example.ui.theme.ArtworkPalette
+import com.example.ui.theme.GlassBackdropHost
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GlassCircleSurface
+import com.example.ui.theme.GlassDialog
 import com.example.ui.theme.GlassMotion
+import com.example.ui.theme.LocalAccentOverride
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalReduceMotion
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
+    onScanDeviceStorage: (() -> Unit)? = null,
+    onAddSongs: (() -> Unit)? = null,
+    onAddVideos: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val darkTheme = LocalIsDarkTheme.current
     val reduceMotion = LocalReduceMotion.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val folders by viewModel.folders.collectAsStateWithLifecycle()
+    val scanProgress by viewModel.scanProgress.collectAsStateWithLifecycle()
 
     var showClearDialog by remember { mutableStateOf(false) }
     var showClearMusicDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var showPlayerThemeSheet by remember { mutableStateOf(false) }
+    var folderToRemove by remember { mutableStateOf<MediaFolderEntity?>(null) }
     var revealed by remember { mutableStateOf(reduceMotion) }
     val snackbarHostState = remember { SnackbarHostState() }
     val clearedText = stringResource(R.string.settings_history_cleared)
@@ -115,6 +143,48 @@ fun SettingsScreen(
         contract = ActivityResultContracts.RequestPermission(),
     ) { _ -> }
 
+    val addFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importFolder(uri)
+        }
+    }
+
+    val devicePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { results ->
+        val status = DeviceMediaPermissions.statusFromResult(results)
+        if (status.anyGranted) {
+            viewModel.scanDeviceStorage(
+                includeAudio = status.audioGranted,
+                includeVideo = status.videoGranted,
+            )
+        } else {
+            android.widget.Toast.makeText(
+                context,
+                R.string.device_scan_permission_denied,
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
+    val triggerDeviceScan: () -> Unit = {
+        if (onScanDeviceStorage != null) {
+            onScanDeviceStorage()
+        } else {
+            val status = DeviceMediaPermissions.currentStatus(context)
+            if (status.anyGranted) {
+                viewModel.scanDeviceStorage(
+                    includeAudio = status.audioGranted,
+                    includeVideo = status.videoGranted,
+                )
+            } else {
+                devicePermissionLauncher.launch(DeviceMediaPermissions.requiredPermissions())
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
             when (event) {
@@ -127,13 +197,19 @@ fun SettingsScreen(
                 SettingsViewModel.SettingsEvent.PreferencesReset -> {
                     snackbarHostState.showSnackbar(resetDoneText)
                 }
+                is SettingsViewModel.SettingsEvent.FolderRemoved -> {
+                    snackbarHostState.showSnackbar(
+                        context.getString(R.string.settings_folders_removed, event.folderName)
+                    )
+                }
             }
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        AmbientGlassBackdrop(darkTheme = darkTheme)
-
+    GlassBackdropHost(
+        modifier = Modifier.fillMaxSize(),
+        background = { AmbientGlassBackdrop(darkTheme = darkTheme) },
+    ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
@@ -141,14 +217,20 @@ fun SettingsScreen(
             snackbarHost = {
                 SnackbarHost(
                     hostState = snackbarHostState,
-                    modifier = Modifier.navigationBarsPadding(),
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                 ) { data ->
-                    Snackbar(
-                        shape = RoundedCornerShape(16.dp),
-                        containerColor = if (darkTheme) Color(0xE0202634) else Color(0xECFFFFFF),
-                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    GlassCard(
+                        shape = RoundedCornerShape(20.dp),
+                        darkTheme = darkTheme,
                     ) {
-                        Text(data.visuals.message)
+                        Text(
+                            text = data.visuals.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        )
                     }
                 }
             },
@@ -225,6 +307,7 @@ fun SettingsScreen(
                                         ThemeMode.SYSTEM to R.string.settings_theme_system,
                                         ThemeMode.LIGHT to R.string.settings_theme_light,
                                         ThemeMode.DARK to R.string.settings_theme_dark,
+                                        ThemeMode.AMOLED to R.string.settings_theme_amoled,
                                     )
                                     SingleChoiceSegmentedButtonRow(
                                         modifier = Modifier
@@ -241,40 +324,488 @@ fun SettingsScreen(
                                                 ),
                                                 modifier = Modifier.testTag("setting_theme_${mode.name.lowercase()}"),
                                             ) {
-                                                Text(stringResource(labelRes))
+                                                Text(
+                                                    text = stringResource(labelRes),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
                                             }
                                         }
+                                    }
+                                }
+                                GroupDivider(darkTheme)
+                                // Accent Color Swatches (Blue, Purple, Green, Orange, Red, Artwork)
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.settings_accent_title),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            R.string.settings_accent_subtitle,
+                                            stringResource(settings.accentColorOption.labelRes()),
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    FlowRow(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        AccentColorOption.entries.forEach { option ->
+                                            val isSelected = settings.accentColorOption == option
+                                            val label = stringResource(option.labelRes())
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            if (option.hexArgb != null) {
+                                                                Brush.linearGradient(
+                                                                    listOf(Color(option.hexArgb), Color(option.hexArgb).copy(alpha = 0.78f))
+                                                                )
+                                                            } else {
+                                                                Brush.sweepGradient(
+                                                                    listOf(
+                                                                        Color(0xFF3584E4),
+                                                                        Color(0xFF8B5CF6),
+                                                                        Color(0xFFEC4899),
+                                                                        Color(0xFFF97316),
+                                                                        Color(0xFF10B981),
+                                                                        Color(0xFF3584E4),
+                                                                    )
+                                                                )
+                                                            }
+                                                        )
+                                                        .border(
+                                                            width = if (isSelected) 2.5.dp else 1.dp,
+                                                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.45f),
+                                                            shape = CircleShape,
+                                                        )
+                                                        .clickable { viewModel.setAccentColorOption(option) }
+                                                        .testTag("setting_accent_${option.name.lowercase()}"),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    when {
+                                                        isSelected -> Icon(
+                                                            imageVector = Icons.Outlined.Check,
+                                                            contentDescription = stringResource(R.string.cd_accent_option, label),
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(22.dp),
+                                                        )
+                                                        option == AccentColorOption.ARTWORK -> Icon(
+                                                            imageVector = Icons.Outlined.AutoAwesome,
+                                                            contentDescription = stringResource(R.string.cd_accent_option, label),
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(20.dp),
+                                                        )
+                                                    }
+                                                }
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                GroupDivider(darkTheme)
+                                // Glass intensity slider: Clear / Balanced / Frosted
+                                val intensityLabel = when (settings.glassIntensity) {
+                                    GlassIntensity.CLEAR -> stringResource(R.string.glass_intensity_clear)
+                                    GlassIntensity.BALANCED -> stringResource(R.string.glass_intensity_balanced)
+                                    GlassIntensity.FROSTED -> stringResource(R.string.glass_intensity_frosted)
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = stringResource(R.string.settings_glass_intensity_title),
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.settings_glass_intensity_subtitle),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        Text(
+                                            text = intensityLabel,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                    Slider(
+                                        value = settings.glassIntensity.ordinal.toFloat(),
+                                        onValueChange = { raw ->
+                                            viewModel.setGlassIntensity(GlassIntensity.fromSliderIndex(raw.roundToInt()))
+                                        },
+                                        valueRange = 0f..2f,
+                                        steps = 1,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("setting_glass_intensity_slider"),
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.glass_intensity_clear),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.glass_intensity_balanced),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.glass_intensity_frosted),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                GroupDivider(darkTheme)
+                                // Reduce transparency switch (solid surfaces)
+                                SwitchPreferenceRow(
+                                    title = stringResource(R.string.settings_reduce_transparency_title),
+                                    subtitle = stringResource(R.string.settings_reduce_transparency_subtitle),
+                                    checked = settings.reduceTransparency,
+                                    onCheckedChange = viewModel::setReduceTransparency,
+                                    testTag = "setting_reduce_transparency_switch",
+                                )
+                                GroupDivider(darkTheme)
+                                // Now Playing Themes with live Canvas previews
+                                val accentOverride = LocalAccentOverride.current
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = stringResource(R.string.settings_music_theme_title),
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.settings_now_playing_themes_hint),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        TextButton(
+                                            onClick = { showPlayerThemeSheet = true },
+                                            modifier = Modifier.testTag("setting_music_player_theme_row"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Palette,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                    val themeRows = remember { MusicPlayerTheme.entries.chunked(2) }
+                                    themeRows.forEach { rowThemes ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            rowThemes.forEach { theme ->
+                                                val isSelected = settings.musicPlayerTheme == theme
+                                                val previewPalette = theme.resolvePalette(ArtworkPalette.DefaultDark, accentOverride)
+                                                val cardShape = RoundedCornerShape(16.dp)
+                                                Column(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clip(cardShape)
+                                                        .background(
+                                                            if (darkTheme) Color(0xFF141720) else Color(0xFF1A1E29)
+                                                        )
+                                                        .border(
+                                                            width = if (isSelected) 2.dp else 1.dp,
+                                                            color = if (isSelected) {
+                                                                previewPalette.primary
+                                                            } else {
+                                                                Color.White.copy(alpha = 0.14f)
+                                                            },
+                                                            shape = cardShape,
+                                                        )
+                                                        .clickable { viewModel.setMusicPlayerTheme(theme) }
+                                                        .padding(10.dp)
+                                                        .testTag("settings_theme_preview_${theme.name.lowercase()}"),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .aspectRatio(1.2f),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        NowPlayingThemeStage(
+                                                            theme = theme,
+                                                            title = "Preview",
+                                                            artist = "P.U Player",
+                                                            artworkBitmap = null,
+                                                            isPlaying = true,
+                                                            progressFraction = 0.42f,
+                                                            audioBands = FloatArray(12),
+                                                            accentColor = previewPalette.primary,
+                                                            secondaryColor = previewPalette.secondary,
+                                                            deepBaseColor = previewPalette.deepBase,
+                                                            isPreview = true,
+                                                            modifier = Modifier.fillMaxSize(0.88f),
+                                                        )
+                                                    }
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                    ) {
+                                                        Text(
+                                                            text = stringResource(theme.labelRes()),
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            color = if (isSelected) previewPalette.primary else Color.White,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                        if (isSelected) {
+                                                            Icon(
+                                                                imageVector = Icons.Outlined.Check,
+                                                                contentDescription = null,
+                                                                tint = previewPalette.primary,
+                                                                modifier = Modifier.size(16.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item(key = "folders") {
+                        StaggeredGlassBlock(visible = revealed, delayMs = 24) {
+                            PreferenceGroup(
+                                title = stringResource(R.string.settings_section_folders),
+                                darkTheme = darkTheme,
+                            ) {
+                                if (scanProgress.isScanning || scanProgress.isEnriching) {
+                                    ScanProgressBanner(
+                                        progress = scanProgress,
+                                        darkTheme = darkTheme,
+                                        onCancel = viewModel::cancelFolderScan,
+                                        modifier = Modifier.padding(12.dp),
+                                    )
+                                    GroupDivider(darkTheme)
+                                }
+                                if (folders.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.settings_folders_empty),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                    )
+                                } else {
+                                    folders.forEachIndexed { index, folder ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp)
+                                                .testTag("settings_folder_row_${folder.displayName}"),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.FolderOpen,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = folder.displayName,
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                )
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string.folder_item_counts,
+                                                        folder.audioCount,
+                                                        folder.videoCount,
+                                                    ),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            androidx.compose.material3.IconButton(
+                                                onClick = { viewModel.rescanFolder(folder.treeUri) },
+                                                modifier = Modifier.testTag("settings_rescan_folder_${index}"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Refresh,
+                                                    contentDescription = stringResource(R.string.cd_rescan_folder, folder.displayName),
+                                                    tint = MaterialTheme.colorScheme.onSurface,
+                                                )
+                                            }
+                                            androidx.compose.material3.IconButton(
+                                                onClick = { folderToRemove = folder },
+                                                modifier = Modifier.testTag("settings_remove_folder_${index}"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.DeleteOutline,
+                                                    contentDescription = stringResource(R.string.cd_remove_folder, folder.displayName),
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                )
+                                            }
+                                        }
+                                        GroupDivider(darkTheme)
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { triggerDeviceScan() }
+                                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                                        .testTag("settings_scan_device_button"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Refresh,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.settings_scan_device_storage),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.settings_scan_device_storage_subtitle),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
                                     }
                                 }
                                 GroupDivider(darkTheme)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable { showPlayerThemeSheet = true }
+                                        .clickable { addFolderLauncher.launch(null) }
                                         .padding(horizontal = 16.dp, vertical = 14.dp)
-                                        .testTag("setting_music_player_theme_row"),
+                                        .testTag("settings_add_folder_button"),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Palette,
+                                        imageVector = Icons.Outlined.CreateNewFolder,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
                                     )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = stringResource(R.string.settings_music_theme_title),
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                    Text(
+                                        text = stringResource(R.string.settings_folders_add),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                if (onAddSongs != null) {
+                                    GroupDivider(darkTheme)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { onAddSongs() }
+                                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                                            .testTag("settings_add_songs_button"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.LibraryMusic,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
                                         )
-                                        Text(
-                                            text = stringResource(
-                                                R.string.settings_music_theme_subtitle,
-                                                stringResource(settings.musicPlayerTheme.labelRes()),
-                                            ),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = stringResource(R.string.settings_add_songs_title),
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.settings_add_songs_subtitle),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                                if (onAddVideos != null) {
+                                    GroupDivider(darkTheme)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { onAddVideos() }
+                                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                                            .testTag("settings_add_videos_button"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.VideoLibrary,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
                                         )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = stringResource(R.string.settings_add_videos_title),
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.settings_add_videos_subtitle),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -357,6 +888,14 @@ fun SettingsScreen(
                                         }
                                     },
                                     testTag = "setting_background_audio_switch",
+                                )
+                                GroupDivider(darkTheme)
+                                SwitchPreferenceRow(
+                                    title = stringResource(R.string.settings_auto_rotate_title),
+                                    subtitle = stringResource(R.string.settings_auto_rotate_subtitle),
+                                    checked = settings.autoRotateVideo,
+                                    onCheckedChange = viewModel::setAutoRotateVideo,
+                                    testTag = "setting_auto_rotate_switch",
                                 )
                             }
                         }
@@ -614,12 +1153,14 @@ fun SettingsScreen(
     }
 
     if (showPlayerThemeSheet) {
-        val currentPalette = settings.musicPlayerTheme.resolvePalette(ArtworkPalette.DefaultDark)
+        val accentOverride = LocalAccentOverride.current
+        val currentPalette = settings.musicPlayerTheme.resolvePalette(ArtworkPalette.DefaultDark, accentOverride)
         MusicPlayerThemeSheet(
             selected = settings.musicPlayerTheme,
             artworkPalette = ArtworkPalette.DefaultDark,
             sheetColor = if (darkTheme) Color(0xF0151923) else Color(0xF2151923),
             accentColor = currentPalette.primary,
+            accentOverride = accentOverride,
             onSelect = { theme ->
                 viewModel.setMusicPlayerTheme(theme)
                 showPlayerThemeSheet = false
@@ -628,10 +1169,46 @@ fun SettingsScreen(
         )
     }
 
+    folderToRemove?.let { target ->
+        GlassDialog(
+            onDismissRequest = { folderToRemove = null },
+            darkTheme = darkTheme,
+            title = { Text(stringResource(R.string.settings_folders_remove_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.settings_folders_remove_message,
+                        target.displayName,
+                        target.totalCount,
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.removeFolder(target)
+                        folderToRemove = null
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                    modifier = Modifier.testTag("confirm_remove_folder_button"),
+                ) {
+                    Text(stringResource(R.string.action_remove))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { folderToRemove = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+
     if (showClearDialog) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { showClearDialog = false },
-            containerColor = if (darkTheme) Color(0xEC1E2330) else Color(0xF5FFFFFF),
+            darkTheme = darkTheme,
             title = { Text(stringResource(R.string.settings_clear_history_dialog_title)) },
             text = { Text(stringResource(R.string.settings_clear_history_dialog_message)) },
             confirmButton = {
@@ -653,14 +1230,13 @@ fun SettingsScreen(
                     Text(stringResource(R.string.action_cancel))
                 }
             },
-            shape = RoundedCornerShape(22.dp),
         )
     }
 
     if (showClearMusicDialog) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { showClearMusicDialog = false },
-            containerColor = if (darkTheme) Color(0xEC1E2330) else Color(0xF5FFFFFF),
+            darkTheme = darkTheme,
             title = { Text(stringResource(R.string.settings_clear_music_dialog_title)) },
             text = { Text(stringResource(R.string.settings_clear_music_dialog_message)) },
             confirmButton = {
@@ -682,14 +1258,13 @@ fun SettingsScreen(
                     Text(stringResource(R.string.action_cancel))
                 }
             },
-            shape = RoundedCornerShape(22.dp),
         )
     }
 
     if (showResetDialog) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { showResetDialog = false },
-            containerColor = if (darkTheme) Color(0xEC1E2330) else Color(0xF5FFFFFF),
+            darkTheme = darkTheme,
             title = { Text(stringResource(R.string.settings_reset_dialog_title)) },
             text = { Text(stringResource(R.string.settings_reset_dialog_message)) },
             confirmButton = {
@@ -708,7 +1283,6 @@ fun SettingsScreen(
                     Text(stringResource(R.string.action_cancel))
                 }
             },
-            shape = RoundedCornerShape(22.dp),
         )
     }
 }

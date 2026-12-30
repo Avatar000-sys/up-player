@@ -72,6 +72,20 @@ object FrameStepHelper {
     }
 }
 
+object VideoQueueHelper {
+    fun nextIndex(currentIndex: Int, size: Int): Int? {
+        if (size <= 1 || currentIndex < 0) return null
+        val next = currentIndex + 1
+        return if (next in 0 until size) next else null
+    }
+
+    fun previousIndex(currentIndex: Int, size: Int): Int? {
+        if (size <= 1 || currentIndex < 0) return null
+        val prev = currentIndex - 1
+        return if (prev in 0 until size) prev else null
+    }
+}
+
 data class PlayerUiState(
     val currentUri: String? = null,
     val title: String = "",
@@ -106,4 +120,13 @@ data class PlayerUiState(
     val error: VideoError? = null,
     val isInRecentHistory: Boolean = false,
     val posterPath: String? = null,
-)
+    val videoQueue: List<String> = emptyList(),
+    val videoQueueIndex: Int = -1,
+) {
+    val hasVideoQueue: Boolean
+        get() = videoQueue.size > 1 && videoQueueIndex in videoQueue.indices
+    val hasPreviousVideo: Boolean
+        get() = VideoQueueHelper.previousIndex(videoQueueIndex, videoQueue.size) != null
+    val hasNextVideo: Boolean
+        get() = VideoQueueHelper.nextIndex(videoQueueIndex, videoQueue.size) != null
+}

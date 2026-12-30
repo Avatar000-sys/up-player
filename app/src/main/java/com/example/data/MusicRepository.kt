@@ -6,7 +6,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.util.Size
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -83,9 +86,33 @@ class MusicRepository(
             sampleRateHz = if (extracted.sampleRateHz > 0) extracted.sampleRateHz else existing?.sampleRateHz ?: 0,
             isFavorite = existing?.isFavorite ?: false,
             playCount = existing?.playCount ?: 0,
+            folderUri = existing?.folderUri,
         )
         dao.upsert(entity)
         entity
+    }
+
+    suspend fun enrichMetadataIfMissing(uri: Uri) = withContext(Dispatchers.IO) {
+        val uriString = uri.toString()
+        val existing = dao.getByUri(uriString) ?: return@withContext
+        val artExists = existing.albumArtPath?.let { File(it).exists() } == true
+        if (existing.durationMs > 0L && !existing.artist.isNullOrBlank() && artExists) {
+            return@withContext
+        }
+        val extracted = extractAudioMetadata(uri, uriString)
+        val updated = existing.copy(
+            title = extracted.title?.takeIf { it.isNotBlank() } ?: existing.title,
+            artist = extracted.artist?.takeIf { it.isNotBlank() } ?: existing.artist,
+            album = extracted.album?.takeIf { it.isNotBlank() } ?: existing.album,
+            durationMs = if (extracted.durationMs > 0L) extracted.durationMs else existing.durationMs,
+            albumArtPath = extracted.albumArtPath ?: existing.albumArtPath?.takeIf { File(it).exists() },
+            codec = extracted.codec ?: existing.codec,
+            bitrateBps = if (extracted.bitrateBps > 0) extracted.bitrateBps else existing.bitrateBps,
+            sampleRateHz = if (extracted.sampleRateHz > 0) extracted.sampleRateHz else existing.sampleRateHz,
+        )
+        if (updated != existing) {
+            dao.upsert(updated)
+        }
     }
 
     suspend fun addMultipleTracks(uris: List<Uri>): AddTracksResult = withContext(Dispatchers.IO) {
@@ -200,6 +227,16 @@ class MusicRepository(
     }
 
     private fun extractAudioMetadata(uri: Uri, key: String): ExtractedAudio {
+        val mediaStoreArt = if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            uri.scheme == "content" &&
+            uri.authority == MediaStore.AUTHORITY
+        ) {
+            loadThumbnailAlbumArt(uri, key)
+        } else {
+            null
+        }
+
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(context, uri)
@@ -214,8 +251,20 @@ class MusicRepository(
             val sampleRate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)
                 ?.toIntOrNull() ?: 0
             val mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
-            val artPath = retriever.embeddedPicture?.let { bytes ->
-                saveAlbumArt(bytes, key)
+            val isMediaStoreUri = uri.scheme == "content" && uri.authority == MediaStore.AUTHORITY
+            val artPath = mediaStoreArt ?: if (
+                EmbeddedArtPolicy.shouldQueryRetrieverEmbeddedPicture(
+                    mimeType = mime,
+                    uriString = key,
+                    isMediaStoreOnApi29Plus = isMediaStoreUri && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q,
+                )
+            ) {
+                runCatching { retriever.embeddedPicture }
+                    .getOrNull()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { bytes -> saveAlbumArt(bytes, key) }
+            } else {
+                null
             }
             ExtractedAudio(
                 title = title,
@@ -228,15 +277,33 @@ class MusicRepository(
                 albumArtPath = artPath,
             )
         } catch (_: Exception) {
-            ExtractedAudio()
+            ExtractedAudio(albumArtPath = mediaStoreArt)
         } finally {
             runCatching { retriever.release() }
+        }
+    }
+
+    private fun loadThumbnailAlbumArt(uri: Uri, key: String): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        return try {
+            val bitmap = context.contentResolver.loadThumbnail(uri, Size(512, 512), null)
+            saveAlbumArtBitmap(bitmap, key)
+        } catch (_: Exception) {
+            null
         }
     }
 
     private fun saveAlbumArt(bytes: ByteArray, key: String): String? {
         return try {
             val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+            saveAlbumArtBitmap(decoded, key)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun saveAlbumArtBitmap(decoded: Bitmap, key: String): String? {
+        return try {
             val maxDim = 512
             val scaled = if (decoded.width > maxDim || decoded.height > maxDim) {
                 val ratio = minOf(maxDim.toFloat() / decoded.width, maxDim.toFloat() / decoded.height)
@@ -256,6 +323,7 @@ class MusicRepository(
             scaled.recycle()
             file.absolutePath
         } catch (_: Exception) {
+            runCatching { decoded.recycle() }
             null
         }
     }
@@ -301,5 +369,23 @@ class MusicRepository(
         private val AUDIO_EXTENSIONS = listOf(
             ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wav", ".wma", ".amr", ".mid", ".midi", ".ape", ".alac",
         )
+    }
+}
+
+object EmbeddedArtPolicy {
+    private val UNSUPPORTED_EXTENSIONS = listOf(".wav", ".amr", ".mid", ".midi", ".wma")
+    private val UNSUPPORTED_MIMES = listOf("wav", "midi", "amr", "x-ms-wma")
+
+    fun shouldQueryRetrieverEmbeddedPicture(
+        mimeType: String?,
+        uriString: String,
+        isMediaStoreOnApi29Plus: Boolean,
+    ): Boolean {
+        if (isMediaStoreOnApi29Plus) return false
+        val lowerMime = mimeType?.lowercase().orEmpty()
+        if (UNSUPPORTED_MIMES.any { lowerMime.contains(it) }) return false
+        val lowerPath = uriString.substringBefore('?').substringBefore('#').lowercase()
+        if (UNSUPPORTED_EXTENSIONS.any { lowerPath.endsWith(it) }) return false
+        return true
     }
 }

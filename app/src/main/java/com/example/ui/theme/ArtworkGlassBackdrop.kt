@@ -129,19 +129,29 @@ fun ArtworkGlassBackdrop(
     darkTheme: Boolean = LocalIsDarkTheme.current,
     intensity: Float = 1f,
 ) {
+    val isAmoled = LocalIsAmoledTheme.current
+    if (isAmoled) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(Color.Black),
+        )
+        return
+    }
     val reduceMotion = LocalReduceMotion.current
+    val animate = rememberGlassAnimationActive()
     val clampedIntensity = intensity.coerceIn(0f, 1f)
     val baseColor = if (darkTheme) palette.deepBase else palette.lightTint
 
-    val phase = if (reduceMotion) {
-        0f
+    val phase = if (!animate) {
+        0.55f
     } else {
         val transition = rememberInfiniteTransition(label = "artwork_aura_drift")
         val animated by transition.animateFloat(
             initialValue = 0f,
             targetValue = (Math.PI * 2.0).toFloat(),
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 20_000, easing = LinearEasing),
+                animation = tween(durationMillis = 22_000, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart,
             ),
             label = "artwork_aura_phase",

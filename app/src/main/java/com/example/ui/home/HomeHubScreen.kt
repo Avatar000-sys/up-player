@@ -41,9 +41,12 @@ import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.MusicNote
@@ -86,17 +89,27 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.FolderRepository
 import com.example.data.MusicTrackEntity
+import com.example.data.StreamRepository
 import com.example.player.MusicPlayerUiState
 import com.example.player.MusicPlayerViewModel
 import com.example.player.MusicQuickFilter
+import com.example.ui.folders.FoldersTabContent
+import com.example.ui.folders.ScanProgressBanner
 import com.example.ui.music.MusicTabContent
+import com.example.ui.streams.StreamsTabContent
+import com.example.ui.theme.AmbientGlassBackdrop
 import com.example.ui.theme.ArtworkGlassBackdrop
+import com.example.ui.theme.GlassBackdropHost
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GlassCircleSurface
 import com.example.ui.theme.GlassMotion
+import com.example.ui.theme.glassMenuContainerColor
+import com.example.ui.theme.LocalAccentOverride
 import com.example.ui.theme.LocalGlassAccent
 import com.example.ui.theme.LocalGlassSecondary
+import com.example.ui.theme.LocalIsAmoledTheme
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.theme.rememberAnimatedArtworkPalette
@@ -106,10 +119,13 @@ import com.example.ui.welcome.VideoFilter
 import com.example.ui.welcome.VideoTabContent
 import com.example.ui.welcome.WelcomeViewModel
 import java.io.File
+import kotlinx.coroutines.launch
 
 enum class HomeTab {
-    VIDEO,
     MUSIC,
+    VIDEO,
+    FOLDERS,
+    STREAMS,
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -119,8 +135,19 @@ fun HomeHubScreen(
     onSelectTab: (HomeTab) -> Unit,
     welcomeViewModel: WelcomeViewModel,
     musicViewModel: MusicPlayerViewModel,
+    folderRepository: FolderRepository,
+    streamRepository: StreamRepository,
     onOpenVideoPicker: () -> Unit,
+    onAddFolder: () -> Unit,
+    onScanDeviceStorage: () -> Unit = {},
+    onImportM3uFile: () -> Unit = {},
     onOpenRecentVideo: (String) -> Unit,
+    onOpenVideoQueue: (uris: List<String>, startIndex: Int, shuffle: Boolean) -> Unit = { uris, idx, _ ->
+        uris.getOrNull(idx)?.let(onOpenRecentVideo)
+    },
+    onOpenStreamQueue: (urls: List<String>, startIndex: Int, titlesByUri: Map<String, String>) -> Unit = { urls, idx, _ ->
+        urls.getOrNull(idx)?.let(onOpenRecentVideo)
+    },
     onAddMusicSongs: () -> Unit,
     onOpenMusicPlayer: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -136,22 +163,27 @@ fun HomeHubScreen(
     val libraryStats by musicViewModel.libraryStats.collectAsStateWithLifecycle()
     val musicState by musicViewModel.uiState.collectAsStateWithLifecycle()
     val recentVideos by welcomeViewModel.recentVideos.collectAsStateWithLifecycle()
+    val scanProgress by folderRepository.scanProgress.collectAsStateWithLifecycle()
 
     val backdropArtworkPath = remember(selectedTab, musicState.currentTrack, allTracks, recentVideos) {
         when (selectedTab) {
-            HomeTab.MUSIC -> musicState.currentTrack?.albumArtPath?.takeIf { it.isNotBlank() }
+            HomeTab.MUSIC, HomeTab.STREAMS -> musicState.currentTrack?.albumArtPath?.takeIf { it.isNotBlank() }
                 ?: allTracks.firstOrNull { !it.albumArtPath.isNullOrBlank() }?.albumArtPath
-            HomeTab.VIDEO -> recentVideos.firstOrNull { !it.thumbnailPath.isNullOrBlank() }?.thumbnailPath
+                ?: recentVideos.firstOrNull { !it.thumbnailPath.isNullOrBlank() }?.thumbnailPath
+            HomeTab.VIDEO, HomeTab.FOLDERS -> recentVideos.firstOrNull { !it.thumbnailPath.isNullOrBlank() }?.thumbnailPath
                 ?: musicState.currentTrack?.albumArtPath?.takeIf { it.isNotBlank() }
         }
     }
     val artworkBackdrop = rememberArtworkBackdrop(artworkPath = backdropArtworkPath, darkTheme = darkTheme)
     val artworkPalette = rememberAnimatedArtworkPalette(artworkBackdrop.palette)
-    val accentColor = artworkPalette.primary
-    val secondaryColor = artworkPalette.secondary
+    val accentOverride = LocalAccentOverride.current
+    val isAmoled = LocalIsAmoledTheme.current
+    val accentColor = accentOverride ?: artworkPalette.primary
+    val secondaryColor = if (accentOverride != null) accentOverride.copy(alpha = 0.76f) else artworkPalette.secondary
 
     var menuExpanded by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = androidx.compose.runtime.rememberCoroutineScope()
 
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) {
@@ -175,6 +207,37 @@ fun HomeHubScreen(
             snackbarHostState.showSnackbar(msg)
         }
     }
+    LaunchedEffect(Unit) {
+        folderRepository.scanSummaries.collect { summary ->
+            val base = when {
+                summary.wasCancelled -> context.getString(
+                    R.string.folder_scan_summary_cancelled,
+                    summary.totalAdded,
+                    summary.folderName,
+                )
+                summary.totalAdded == 0 -> context.getString(
+                    R.string.folder_scan_summary_none,
+                    summary.folderName,
+                )
+                else -> context.getString(
+                    R.string.folder_scan_summary_added,
+                    summary.addedAudio,
+                    summary.addedVideo,
+                    summary.folderName,
+                )
+            }
+            val skipped = if (summary.skippedDuplicates > 0 || summary.skippedUnreadable > 0) {
+                context.getString(
+                    R.string.folder_scan_summary_skipped,
+                    summary.skippedDuplicates,
+                    summary.skippedUnreadable,
+                )
+            } else {
+                ""
+            }
+            snackbarHostState.showSnackbar(base + skipped)
+        }
+    }
 
     val showMiniPlayer = musicState.currentTrack != null && musicState.isAudioSessionActive
     val bottomContentPadding = if (showMiniPlayer) 180.dp else 104.dp
@@ -183,14 +246,27 @@ fun HomeHubScreen(
         LocalGlassAccent provides accentColor,
         LocalGlassSecondary provides secondaryColor,
     ) {
-    Box(modifier = Modifier.fillMaxSize()) {
-        ArtworkGlassBackdrop(
-            backdrop = artworkBackdrop,
-            palette = artworkPalette,
-            darkTheme = darkTheme,
-            intensity = if (selectedTab == HomeTab.MUSIC) 0.94f else 0.78f,
-        )
-
+    GlassBackdropHost(
+        modifier = Modifier.fillMaxSize(),
+        background = {
+            if (isAmoled) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black),
+                )
+            } else if (backdropArtworkPath != null) {
+                ArtworkGlassBackdrop(
+                    backdrop = artworkBackdrop,
+                    palette = artworkPalette,
+                    darkTheme = darkTheme,
+                    intensity = if (selectedTab == HomeTab.MUSIC) 0.94f else 0.78f,
+                )
+            } else {
+                AmbientGlassBackdrop(darkTheme = darkTheme)
+            }
+        },
+    ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
@@ -228,8 +304,10 @@ fun HomeHubScreen(
                         ) { tab ->
                             Text(
                                 text = when (tab) {
-                                    HomeTab.VIDEO -> stringResource(R.string.app_name)
                                     HomeTab.MUSIC -> stringResource(R.string.tab_music)
+                                    HomeTab.VIDEO -> stringResource(R.string.tab_videos)
+                                    HomeTab.FOLDERS -> stringResource(R.string.tab_folders)
+                                    HomeTab.STREAMS -> stringResource(R.string.tab_streams)
                                 },
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onBackground,
@@ -240,29 +318,6 @@ fun HomeHubScreen(
                         containerColor = Color.Transparent,
                     ),
                     actions = {
-                        AnimatedVisibility(
-                            visible = selectedTab == HomeTab.MUSIC && allTracks.isNotEmpty(),
-                            enter = fadeIn(tween(if (reduceMotion) 0 else 180)),
-                            exit = fadeOut(tween(if (reduceMotion) 0 else 160)),
-                        ) {
-                            Box(modifier = Modifier.padding(end = 6.dp)) {
-                                GlassCircleSurface(
-                                    onClick = onAddMusicSongs,
-                                    darkGlass = darkTheme,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .testTag("music_topbar_add_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Add,
-                                        contentDescription = stringResource(R.string.music_add_songs),
-                                        tint = MaterialTheme.colorScheme.onBackground,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
-                            }
-                        }
-
                         Box(modifier = Modifier.padding(end = 8.dp)) {
                             GlassCircleSurface(
                                 onClick = { menuExpanded = true },
@@ -281,65 +336,103 @@ fun HomeHubScreen(
                             DropdownMenu(
                                 expanded = menuExpanded,
                                 onDismissRequest = { menuExpanded = false },
-                                containerColor = if (darkTheme) Color(0xE61F2430) else Color(0xF0FFFFFF),
-                                shape = RoundedCornerShape(16.dp),
+                                containerColor = glassMenuContainerColor(darkTheme),
+                                shape = RoundedCornerShape(20.dp),
                             ) {
-                                if (selectedTab == HomeTab.VIDEO) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.menu_open)) },
-                                        leadingIcon = { Icon(Icons.Outlined.FolderOpen, null) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            onOpenVideoPicker()
-                                        },
-                                        modifier = Modifier.testTag("topbar_video_open"),
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.video_filter_favorites)) },
-                                        leadingIcon = { Icon(Icons.Outlined.FavoriteBorder, null) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            welcomeViewModel.setFilter(VideoFilter.FAVORITES)
-                                        },
-                                        modifier = Modifier.testTag("topbar_video_favorites"),
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.video_filter_watch_later)) },
-                                        leadingIcon = { Icon(Icons.Outlined.BookmarkBorder, null) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            welcomeViewModel.setFilter(VideoFilter.WATCH_LATER)
-                                        },
-                                        modifier = Modifier.testTag("topbar_video_watch_later"),
-                                    )
-                                } else {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.music_menu_add_songs)) },
-                                        leadingIcon = { Icon(Icons.Outlined.LibraryMusic, null) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            onAddMusicSongs()
-                                        },
-                                        modifier = Modifier.testTag("topbar_music_add"),
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.music_filter_favorites)) },
-                                        leadingIcon = { Icon(Icons.Outlined.FavoriteBorder, null) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            musicViewModel.setQuickFilter(MusicQuickFilter.FAVORITES)
-                                        },
-                                        modifier = Modifier.testTag("topbar_music_favorites"),
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.music_filter_most_played)) },
-                                        leadingIcon = { Icon(Icons.AutoMirrored.Outlined.TrendingUp, null) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            musicViewModel.setQuickFilter(MusicQuickFilter.MOST_PLAYED)
-                                        },
-                                        modifier = Modifier.testTag("topbar_music_most_played"),
-                                    )
+                                when (selectedTab) {
+                                    HomeTab.VIDEO -> {
+                                        if (recentVideos.isEmpty()) {
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.menu_open)) },
+                                                leadingIcon = { Icon(Icons.Outlined.FolderOpen, null) },
+                                                onClick = {
+                                                    menuExpanded = false
+                                                    onOpenVideoPicker()
+                                                },
+                                                modifier = Modifier.testTag("topbar_video_open"),
+                                            )
+                                        }
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.video_filter_favorites)) },
+                                            leadingIcon = { Icon(Icons.Outlined.FavoriteBorder, null) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                welcomeViewModel.setFilter(VideoFilter.FAVORITES)
+                                            },
+                                            modifier = Modifier.testTag("topbar_video_favorites"),
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.video_filter_watch_later)) },
+                                            leadingIcon = { Icon(Icons.Outlined.BookmarkBorder, null) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                welcomeViewModel.setFilter(VideoFilter.WATCH_LATER)
+                                            },
+                                            modifier = Modifier.testTag("topbar_video_watch_later"),
+                                        )
+                                    }
+                                    HomeTab.MUSIC -> {
+                                        if (allTracks.isEmpty()) {
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.music_menu_add_songs)) },
+                                                leadingIcon = { Icon(Icons.Outlined.LibraryMusic, null) },
+                                                onClick = {
+                                                    menuExpanded = false
+                                                    onAddMusicSongs()
+                                                },
+                                                modifier = Modifier.testTag("topbar_music_add"),
+                                            )
+                                        }
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.music_filter_favorites)) },
+                                            leadingIcon = { Icon(Icons.Outlined.FavoriteBorder, null) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                musicViewModel.setQuickFilter(MusicQuickFilter.FAVORITES)
+                                            },
+                                            modifier = Modifier.testTag("topbar_music_favorites"),
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.music_filter_most_played)) },
+                                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.TrendingUp, null) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                musicViewModel.setQuickFilter(MusicQuickFilter.MOST_PLAYED)
+                                            },
+                                            modifier = Modifier.testTag("topbar_music_most_played"),
+                                        )
+                                    }
+                                    HomeTab.FOLDERS -> {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.settings_scan_device_storage)) },
+                                            leadingIcon = { Icon(Icons.Outlined.FolderOpen, null) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                onScanDeviceStorage()
+                                            },
+                                            modifier = Modifier.testTag("topbar_folder_scan_device"),
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.welcome_add_folder_button)) },
+                                            leadingIcon = { Icon(Icons.Outlined.Folder, null) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                onAddFolder()
+                                            },
+                                            modifier = Modifier.testTag("topbar_folder_add"),
+                                        )
+                                    }
+                                    HomeTab.STREAMS -> {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.streams_import_file_button)) },
+                                            leadingIcon = { Icon(Icons.Outlined.FolderOpen, null) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                onImportM3uFile()
+                                            },
+                                            modifier = Modifier.testTag("topbar_streams_import_m3u"),
+                                        )
+                                    }
                                 }
                                 HorizontalDivider(
                                     modifier = Modifier.padding(vertical = 4.dp),
@@ -387,9 +480,9 @@ fun HomeHubScreen(
                 AnimatedContent(
                     targetState = selectedTab,
                     transitionSpec = {
-                        val toMusic = targetState == HomeTab.MUSIC
-                        (fadeIn(tween(animMs)) + slideInHorizontally(tween(animMs)) { if (toMusic) it / 12 else -it / 12 }) togetherWith
-                            (fadeOut(tween(animMs)) + slideOutHorizontally(tween(animMs)) { if (toMusic) -it / 12 else it / 12 })
+                        val forward = targetState.ordinal >= initialState.ordinal
+                        (fadeIn(tween(animMs)) + slideInHorizontally(tween(animMs)) { if (forward) it / 14 else -it / 14 }) togetherWith
+                            (fadeOut(tween(animMs)) + slideOutHorizontally(tween(animMs)) { if (forward) -it / 14 else it / 14 })
                     },
                     label = "home_tab_content",
                     modifier = Modifier.fillMaxSize(),
@@ -399,7 +492,9 @@ fun HomeHubScreen(
                             viewModel = welcomeViewModel,
                             bottomInsetPadding = bottomContentPadding,
                             onOpenFilePicker = onOpenVideoPicker,
+                            onAddFolder = onAddFolder,
                             onOpenRecent = onOpenRecentVideo,
+                            onPlayVideoQueue = onOpenVideoQueue,
                         )
                         HomeTab.MUSIC -> MusicTabContent(
                             allTracks = allTracks,
@@ -424,6 +519,10 @@ fun HomeHubScreen(
                                 musicViewModel.playTrack(track)
                                 onOpenMusicPlayer()
                             },
+                            onPlayTrackInQueue = { track, queue, shuffle ->
+                                musicViewModel.playTrack(track, customQueue = queue, shuffle = shuffle)
+                                onOpenMusicPlayer()
+                            },
                             onPlayNext = musicViewModel::playNext,
                             onAddToQueue = musicViewModel::addToQueue,
                             onPlayAll = {
@@ -435,6 +534,33 @@ fun HomeHubScreen(
                                 onOpenMusicPlayer()
                             },
                             onRemoveTrack = musicViewModel::removeTrackFromLibrary,
+                        )
+                        HomeTab.FOLDERS -> FoldersTabContent(
+                            folderRepository = folderRepository,
+                            bottomInsetPadding = bottomContentPadding,
+                            onAddFolder = onAddFolder,
+                            onScanDeviceStorage = onScanDeviceStorage,
+                            onPlayAudioTrack = { track, folderTracks ->
+                                musicViewModel.playTrack(track, customQueue = folderTracks, shuffle = false)
+                                onOpenMusicPlayer()
+                            },
+                            onPlayAudioList = { tracks, shuffle ->
+                                tracks.firstOrNull()?.let { first ->
+                                    musicViewModel.playTrack(first, customQueue = tracks, shuffle = shuffle)
+                                    onOpenMusicPlayer()
+                                }
+                            },
+                            onPlayVideoQueue = onOpenVideoQueue,
+                            onFolderRemoved = { /* snackbar shown via repository/UI */ },
+                        )
+                        HomeTab.STREAMS -> StreamsTabContent(
+                            streamRepository = streamRepository,
+                            bottomInsetPadding = bottomContentPadding,
+                            onImportM3uFile = onImportM3uFile,
+                            onPlayStreamQueue = onOpenStreamQueue,
+                            onShowMessage = { msg ->
+                                snackbarScope.launch { snackbarHostState.showSnackbar(msg) }
+                            },
                         )
                     }
                 }
@@ -449,6 +575,21 @@ fun HomeHubScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    AnimatedVisibility(
+                        visible = scanProgress.isScanning || scanProgress.isEnriching,
+                        enter = fadeIn(tween(if (reduceMotion) 0 else 200)) +
+                            slideInVertically(GlassMotion.SlideSpring) { it / 2 },
+                        exit = fadeOut(tween(if (reduceMotion) 0 else 180)) +
+                            slideOutVertically(tween(if (reduceMotion) 0 else 180)) { it / 2 },
+                    ) {
+                        ScanProgressBanner(
+                            progress = scanProgress,
+                            darkTheme = darkTheme,
+                            onCancel = folderRepository::cancelActiveScan,
+                            modifier = Modifier.widthIn(max = 520.dp),
+                        )
+                    }
+
                     AnimatedVisibility(
                         visible = showMiniPlayer,
                         enter = fadeIn(tween(if (reduceMotion) 0 else 220)) +
@@ -624,9 +765,9 @@ private fun FloatingGlassTabBar(
 
     GlassCard(
         modifier = Modifier
-            .widthIn(max = 360.dp)
+            .widthIn(max = 460.dp)
             .fillMaxWidth()
-            .height(62.dp)
+            .height(64.dp)
             .shadow(
                 elevation = if (darkTheme) 12.dp else 16.dp,
                 shape = CircleShape,
@@ -637,14 +778,23 @@ private fun FloatingGlassTabBar(
         darkTheme = darkTheme,
         elevation = 0.dp,
     ) {
+        val tabs = remember {
+            listOf(
+                Triple(HomeTab.MUSIC, Icons.Outlined.MusicNote, R.string.tab_music),
+                Triple(HomeTab.VIDEO, Icons.Outlined.Movie, R.string.tab_videos),
+                Triple(HomeTab.FOLDERS, Icons.Outlined.Folder, R.string.tab_folders),
+                Triple(HomeTab.STREAMS, Icons.Outlined.LiveTv, R.string.tab_streams),
+            )
+        }
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(5.dp),
         ) {
-            val pillWidth = maxWidth / 2f
+            val pillWidth = maxWidth / tabs.size.toFloat()
+            val selectedIndex = tabs.indexOfFirst { it.first == selectedTab }.coerceAtLeast(0)
             val indicatorOffset by animateDpAsState(
-                targetValue = if (selectedTab == HomeTab.VIDEO) 0.dp else pillWidth,
+                targetValue = pillWidth * selectedIndex,
                 animationSpec = if (reduceMotion) tween(0) else GlassMotion.DpSpring,
                 label = "tab_indicator_offset",
             )
@@ -657,11 +807,7 @@ private fun FloatingGlassTabBar(
                     .fillMaxSize()
                     .clip(CircleShape)
                     .background(
-                        brush = if (selectedTab == HomeTab.MUSIC) {
-                            Brush.horizontalGradient(listOf(secondaryColor, accentColor))
-                        } else {
-                            Brush.horizontalGradient(listOf(accentColor, secondaryColor))
-                        },
+                        brush = Brush.horizontalGradient(listOf(secondaryColor, accentColor)),
                         shape = CircleShape,
                     )
                     .border(
@@ -672,22 +818,16 @@ private fun FloatingGlassTabBar(
             )
 
             Row(modifier = Modifier.fillMaxSize()) {
-                TabBarItem(
-                    icon = Icons.Outlined.Movie,
-                    label = stringResource(R.string.tab_video),
-                    selected = selectedTab == HomeTab.VIDEO,
-                    onClick = { onSelectTab(HomeTab.VIDEO) },
-                    testTag = "tab_video",
-                    modifier = Modifier.weight(1f),
-                )
-                TabBarItem(
-                    icon = Icons.Outlined.MusicNote,
-                    label = stringResource(R.string.tab_music),
-                    selected = selectedTab == HomeTab.MUSIC,
-                    onClick = { onSelectTab(HomeTab.MUSIC) },
-                    testTag = "tab_music",
-                    modifier = Modifier.weight(1f),
-                )
+                tabs.forEach { (tab, icon, labelRes) ->
+                    TabBarItem(
+                        icon = icon,
+                        label = stringResource(labelRes),
+                        selected = selectedTab == tab,
+                        onClick = { onSelectTab(tab) },
+                        testTag = "tab_${tab.name.lowercase()}",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }
@@ -703,14 +843,14 @@ private fun TabBarItem(
     modifier: Modifier = Modifier,
 ) {
     val contentTint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
+    Column(
         modifier = modifier
             .fillMaxSize()
             .clip(CircleShape)
             .clickable(onClick = onClick)
             .testTag(testTag),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
         Icon(
             imageVector = icon,
@@ -718,11 +858,12 @@ private fun TabBarItem(
             tint = contentTint,
             modifier = Modifier.size(20.dp),
         )
-        Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelSmall,
             color = contentTint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

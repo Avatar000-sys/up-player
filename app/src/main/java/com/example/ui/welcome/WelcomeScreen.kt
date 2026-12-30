@@ -17,6 +17,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,6 +33,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +46,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.DoneAll
@@ -56,8 +60,8 @@ import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.VideoFile
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -105,9 +109,12 @@ import com.example.data.RecentVideoEntity
 import com.example.player.TimeFormatter
 import com.example.ui.theme.AmbientGlassBackdrop
 import com.example.ui.theme.BreathingLogoHalo
+import com.example.ui.theme.GlassBackdropHost
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GlassCircleSurface
+import com.example.ui.theme.GlassDialog
 import com.example.ui.theme.GlassMotion
+import com.example.ui.theme.glassMenuContainerColor
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.theme.MarqueeAccent
@@ -119,6 +126,7 @@ import java.io.File
 fun WelcomeScreen(
     viewModel: WelcomeViewModel,
     onOpenFilePicker: () -> Unit,
+    onAddFolder: () -> Unit = {},
     onOpenRecent: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenHelp: () -> Unit,
@@ -140,9 +148,10 @@ fun WelcomeScreen(
         viewModel.ensureThumbnails(recentVideos)
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        AmbientGlassBackdrop(darkTheme = darkTheme)
-
+    GlassBackdropHost(
+        modifier = Modifier.fillMaxSize(),
+        background = { AmbientGlassBackdrop(darkTheme = darkTheme) },
+    ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
@@ -179,12 +188,8 @@ fun WelcomeScreen(
                             DropdownMenu(
                                 expanded = menuExpanded,
                                 onDismissRequest = { menuExpanded = false },
-                                containerColor = if (darkTheme) {
-                                    Color(0xE01F2430)
-                                } else {
-                                    Color(0xECFFFFFF)
-                                },
-                                shape = RoundedCornerShape(16.dp),
+                                containerColor = glassMenuContainerColor(darkTheme),
+                                shape = RoundedCornerShape(20.dp),
                             ) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.menu_settings)) },
@@ -243,6 +248,7 @@ fun WelcomeScreen(
                                 compact = recentVideos.isNotEmpty(),
                                 darkTheme = darkTheme,
                                 onOpenFilePicker = onOpenFilePicker,
+                                onAddFolder = onAddFolder,
                             )
                         }
                     }
@@ -313,9 +319,9 @@ fun WelcomeScreen(
     }
 
     itemToRemove?.let { target ->
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { itemToRemove = null },
-            containerColor = if (darkTheme) Color(0xEC1E2330) else Color(0xF5FFFFFF),
+            darkTheme = darkTheme,
             title = { Text(stringResource(R.string.welcome_remove_recent_title)) },
             text = {
                 Text(stringResource(R.string.welcome_remove_recent_message, target.displayName))
@@ -339,7 +345,6 @@ fun WelcomeScreen(
                     Text(stringResource(R.string.action_cancel))
                 }
             },
-            shape = RoundedCornerShape(22.dp),
         )
     }
 }
@@ -349,7 +354,11 @@ fun VideoTabContent(
     viewModel: WelcomeViewModel,
     bottomInsetPadding: androidx.compose.ui.unit.Dp,
     onOpenFilePicker: () -> Unit,
+    onAddFolder: () -> Unit = {},
     onOpenRecent: (String) -> Unit,
+    onPlayVideoQueue: (uris: List<String>, startIndex: Int, shuffle: Boolean) -> Unit = { uris, idx, _ ->
+        uris.getOrNull(idx)?.let(onOpenRecent)
+    },
     modifier: Modifier = Modifier,
 ) {
     val recentVideos by viewModel.recentVideos.collectAsStateWithLifecycle()
@@ -392,17 +401,20 @@ fun VideoTabContent(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "hero") {
-                AnimatedVisibility(
-                    visible = revealed,
-                    enter = fadeIn(tween(if (reduceMotion) 0 else 360)) +
-                        slideInVertically(GlassMotion.SlideSpring) { it / 8 },
-                ) {
-                    WelcomeHero(
-                        compact = recentVideos.isNotEmpty(),
-                        darkTheme = darkTheme,
-                        onOpenFilePicker = onOpenFilePicker,
-                    )
+            if (recentVideos.isEmpty()) {
+                item(key = "hero") {
+                    AnimatedVisibility(
+                        visible = revealed,
+                        enter = fadeIn(tween(if (reduceMotion) 0 else 360)) +
+                            slideInVertically(GlassMotion.SlideSpring) { it / 8 },
+                    ) {
+                        WelcomeHero(
+                            compact = false,
+                            darkTheme = darkTheme,
+                            onOpenFilePicker = onOpenFilePicker,
+                            onAddFolder = onAddFolder,
+                        )
+                    }
                 }
             }
 
@@ -518,6 +530,7 @@ fun VideoTabContent(
                                     val sortLabel = when (sortOption) {
                                         VideoSortOption.RECENT -> stringResource(R.string.video_sort_recent)
                                         VideoSortOption.NAME -> stringResource(R.string.video_sort_name)
+                                        VideoSortOption.DATE -> stringResource(R.string.video_sort_date)
                                         VideoSortOption.DURATION -> stringResource(R.string.video_sort_duration)
                                         VideoSortOption.PROGRESS -> stringResource(R.string.video_sort_progress)
                                         VideoSortOption.MOST_PLAYED -> stringResource(R.string.video_sort_most_played)
@@ -556,12 +569,13 @@ fun VideoTabContent(
                                     DropdownMenu(
                                         expanded = sortMenuExpanded,
                                         onDismissRequest = { sortMenuExpanded = false },
-                                        containerColor = if (darkTheme) Color(0xE81F2430) else Color(0xF2FFFFFF),
-                                        shape = RoundedCornerShape(16.dp),
+                                        containerColor = glassMenuContainerColor(darkTheme),
+                                        shape = RoundedCornerShape(20.dp),
                                     ) {
                                         listOf(
                                             VideoSortOption.RECENT to R.string.video_sort_recent,
                                             VideoSortOption.NAME to R.string.video_sort_name,
+                                            VideoSortOption.DATE to R.string.video_sort_date,
                                             VideoSortOption.DURATION to R.string.video_sort_duration,
                                             VideoSortOption.PROGRESS to R.string.video_sort_progress,
                                             VideoSortOption.MOST_PLAYED to R.string.video_sort_most_played,
@@ -607,19 +621,10 @@ fun VideoTabContent(
                                     DropdownMenu(
                                         expanded = tabMenuExpanded,
                                         onDismissRequest = { tabMenuExpanded = false },
-                                        containerColor = if (darkTheme) Color(0xE81F2430) else Color(0xF2FFFFFF),
-                                        shape = RoundedCornerShape(16.dp),
+                                        containerColor = glassMenuContainerColor(darkTheme),
+                                        shape = RoundedCornerShape(20.dp),
                                     ) {
                                         val nextUnfinished = viewModel.nextUnfinishedVideo()
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.menu_open)) },
-                                            leadingIcon = { Icon(Icons.Outlined.FolderOpen, null) },
-                                            onClick = {
-                                                tabMenuExpanded = false
-                                                onOpenFilePicker()
-                                            },
-                                            modifier = Modifier.testTag("video_tab_menu_open"),
-                                        )
                                         if (nextUnfinished != null) {
                                             DropdownMenuItem(
                                                 text = { Text(stringResource(R.string.video_menu_continue)) },
@@ -702,6 +707,69 @@ fun VideoTabContent(
                     }
                 }
 
+                if (filteredVideos.isNotEmpty()) {
+                    item(key = "video_play_all_row") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clip(CircleShape)
+                                    .background(MarqueeAccent, CircleShape)
+                                    .clickable {
+                                        onPlayVideoQueue(filteredVideos.map { it.uri }, 0, false)
+                                    }
+                                    .padding(horizontal = 18.dp)
+                                    .testTag("video_play_all_button"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Outlined.PlayArrow, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = stringResource(R.string.music_play_all),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (darkTheme) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.78f),
+                                        CircleShape,
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (darkTheme) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.12f),
+                                        CircleShape,
+                                    )
+                                    .clickable {
+                                        onPlayVideoQueue(filteredVideos.map { it.uri }, 0, true)
+                                    }
+                                    .padding(horizontal = 18.dp)
+                                    .testTag("video_shuffle_all_button"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Shuffle,
+                                    null,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.music_shuffle_all),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (filteredVideos.isEmpty()) {
                     item(key = "video_empty_search") {
                         val emptyText = when {
@@ -733,47 +801,40 @@ fun VideoTabContent(
                         }
                     }
                 } else {
-                    item(key = "recent_group") {
-                        AnimatedVisibility(
-                            visible = revealed,
-                            enter = fadeIn(tween(if (reduceMotion) 0 else 480, delayMillis = if (reduceMotion) 0 else 120)) +
-                                slideInVertically(GlassMotion.SlideSpring) { it / 6 },
+                    itemsIndexed(
+                        items = filteredVideos,
+                        key = { _, video -> video.uri },
+                    ) { index, video ->
+                        val shape = when {
+                            filteredVideos.size == 1 -> RoundedCornerShape(22.dp)
+                            index == 0 -> RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+                            index == filteredVideos.lastIndex -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 22.dp, bottomEnd = 22.dp)
+                            else -> RoundedCornerShape(6.dp)
+                        }
+                        GlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = shape,
+                            darkTheme = darkTheme,
+                            blurEnabled = false,
+                            elevation = 0.dp,
                         ) {
-                            GlassCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(22.dp),
+                            RecentVideoRow(
+                                video = video,
                                 darkTheme = darkTheme,
-                            ) {
-                                Column {
-                                    filteredVideos.forEachIndexed { index, video ->
-                                        RecentVideoRow(
-                                            video = video,
-                                            darkTheme = darkTheme,
-                                            onClick = { onOpenRecent(video.uri) },
-                                            onPlayFromStart = {
-                                                viewModel.playFromStart(video.uri) { onOpenRecent(it) }
-                                            },
-                                            onToggleFavorite = { viewModel.toggleFavorite(video) },
-                                            onToggleWatchLater = { viewModel.toggleWatchLater(video) },
-                                            onMarkWatched = { viewModel.markAsWatched(video) },
-                                            onResetProgress = { viewModel.resetProgress(video) },
-                                            onShowDetails = { itemForDetails = video },
-                                            onRemove = { itemToRemove = video },
-                                            onLongClick = { itemToRemove = video },
-                                        )
-                                        if (index < filteredVideos.lastIndex) {
-                                            HorizontalDivider(
-                                                modifier = Modifier.padding(start = 128.dp, end = 16.dp),
-                                                color = if (darkTheme) {
-                                                    Color.White.copy(alpha = 0.08f)
-                                                } else {
-                                                    Color(0xFF241F31).copy(alpha = 0.08f)
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                                onClick = {
+                                    onPlayVideoQueue(filteredVideos.map { it.uri }, index, false)
+                                },
+                                onPlayFromStart = {
+                                    viewModel.playFromStart(video.uri) { onOpenRecent(it) }
+                                },
+                                onToggleFavorite = { viewModel.toggleFavorite(video) },
+                                onToggleWatchLater = { viewModel.toggleWatchLater(video) },
+                                onMarkWatched = { viewModel.markAsWatched(video) },
+                                onResetProgress = { viewModel.resetProgress(video) },
+                                onShowDetails = { itemForDetails = video },
+                                onRemove = { itemToRemove = video },
+                                onLongClick = { itemToRemove = video },
+                            )
                         }
                     }
                 }
@@ -782,9 +843,9 @@ fun VideoTabContent(
     }
 
     itemToRemove?.let { target ->
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { itemToRemove = null },
-            containerColor = if (darkTheme) Color(0xEC1E2330) else Color(0xF5FFFFFF),
+            darkTheme = darkTheme,
             title = { Text(stringResource(R.string.welcome_remove_recent_title)) },
             text = {
                 Text(stringResource(R.string.welcome_remove_recent_message, target.displayName))
@@ -808,14 +869,13 @@ fun VideoTabContent(
                     Text(stringResource(R.string.action_cancel))
                 }
             },
-            shape = RoundedCornerShape(22.dp),
         )
     }
 
     if (showClearWatchedDialog) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { showClearWatchedDialog = false },
-            containerColor = if (darkTheme) Color(0xEC1E2330) else Color(0xF5FFFFFF),
+            darkTheme = darkTheme,
             title = { Text(stringResource(R.string.video_clear_watched_title)) },
             text = {
                 Text(stringResource(R.string.video_clear_watched_message, libraryStats.watchedCount))
@@ -839,7 +899,6 @@ fun VideoTabContent(
                     Text(stringResource(R.string.action_cancel))
                 }
             },
-            shape = RoundedCornerShape(22.dp),
         )
     }
 
@@ -857,6 +916,7 @@ private fun WelcomeHero(
     compact: Boolean,
     darkTheme: Boolean,
     onOpenFilePicker: () -> Unit,
+    onAddFolder: () -> Unit,
 ) {
     val reduceMotion = LocalReduceMotion.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -942,55 +1002,105 @@ private fun WelcomeHero(
 
                 Spacer(modifier = Modifier.height(28.dp))
 
-                // Luminous liquid-glass primary CTA pill
-                Box(
-                    modifier = Modifier
-                        .springBounce(pressed = pressed, pressedScale = 0.94f, reduceMotion = reduceMotion)
-                        .shadow(
-                            elevation = 14.dp,
-                            shape = CircleShape,
-                            ambientColor = MarqueeAccent.copy(alpha = 0.48f),
-                            spotColor = MarqueeAccent.copy(alpha = 0.55f),
-                        )
-                        .height(52.dp)
-                        .clip(CircleShape)
-                        .background(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(Color(0xFF4D9BF5), MarqueeAccent, Color(0xFF286AC2)),
-                            ),
-                            shape = CircleShape,
-                        )
-                        .border(
-                            width = 1.dp,
-                            brush = Brush.verticalGradient(
-                                listOf(Color.White.copy(alpha = 0.55f), Color.Transparent),
-                            ),
-                            shape = CircleShape,
-                        )
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = ripple(color = Color.White),
-                            onClick = onOpenFilePicker,
-                        )
-                        .padding(horizontal = 30.dp)
-                        .testTag("open_video_button"),
-                    contentAlignment = Alignment.Center,
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    // Luminous liquid-glass primary CTA pill
+                    Box(
+                        modifier = Modifier
+                            .springBounce(pressed = pressed, pressedScale = 0.94f, reduceMotion = reduceMotion)
+                            .shadow(
+                                elevation = 14.dp,
+                                shape = CircleShape,
+                                ambientColor = MarqueeAccent.copy(alpha = 0.48f),
+                                spotColor = MarqueeAccent.copy(alpha = 0.55f),
+                            )
+                            .height(52.dp)
+                            .clip(CircleShape)
+                            .background(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(Color(0xFF4D9BF5), MarqueeAccent, Color(0xFF286AC2)),
+                                ),
+                                shape = CircleShape,
+                            )
+                            .border(
+                                width = 1.dp,
+                                brush = Brush.verticalGradient(
+                                    listOf(Color.White.copy(alpha = 0.55f), Color.Transparent),
+                                ),
+                                shape = CircleShape,
+                            )
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = ripple(color = Color.White),
+                                onClick = onOpenFilePicker,
+                            )
+                            .padding(horizontal = 24.dp)
+                            .testTag("open_video_button"),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.FolderOpen,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.welcome_open_button),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.FolderOpen,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.welcome_open_button),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color.White,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+
+                    // Secondary glass pill: Add Folder
+                    Box(
+                        modifier = Modifier
+                            .height(52.dp)
+                            .clip(CircleShape)
+                            .background(
+                                color = if (darkTheme) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.78f),
+                                shape = CircleShape,
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (darkTheme) Color.White.copy(alpha = 0.24f) else Color(0xFF241F31).copy(alpha = 0.14f),
+                                shape = CircleShape,
+                            )
+                            .clickable(
+                                indication = ripple(),
+                                interactionSource = remember { MutableInteractionSource() },
+                                onClick = onAddFolder,
+                            )
+                            .padding(horizontal = 20.dp)
+                            .testTag("add_folder_button"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CreateNewFolder,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.welcome_add_folder_button),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -1197,8 +1307,8 @@ private fun RecentVideoRow(
             DropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
-                containerColor = if (darkTheme) Color(0xE81F2430) else Color(0xF2FFFFFF),
-                shape = RoundedCornerShape(16.dp),
+                containerColor = glassMenuContainerColor(darkTheme),
+                shape = RoundedCornerShape(20.dp),
             ) {
                 DropdownMenuItem(
                     text = {
@@ -1347,10 +1457,9 @@ private fun VideoDetailsDialog(
     } else {
         TimeFormatter.formatTimestamp(video.positionMs)
     }
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onDismiss,
-        containerColor = if (darkTheme) Color(0xEC1E2330) else Color(0xF5FFFFFF),
-        shape = RoundedCornerShape(22.dp),
+        darkTheme = darkTheme,
         title = { Text(stringResource(R.string.info_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

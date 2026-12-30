@@ -32,6 +32,8 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.AspectRatio
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Forward10
 import androidx.compose.material.icons.outlined.Forward30
@@ -99,6 +101,7 @@ import com.example.player.SleepTimerOption
 import com.example.player.TimeFormatter
 import com.example.ui.theme.GlassCircleSurface
 import com.example.ui.theme.GlassMotion
+import com.example.ui.theme.glassMenuContainerColor
 import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.theme.MarqueeAccent
 import com.example.ui.theme.PlayerGlassPanel
@@ -140,6 +143,8 @@ fun PlayerControlsOverlay(
     onOpenSleepTimer: () -> Unit,
     onStepFrameBack: () -> Unit,
     onStepFrameForward: () -> Unit,
+    onPreviousVideo: () -> Unit = {},
+    onNextVideo: () -> Unit = {},
     onUserInteraction: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -197,6 +202,21 @@ fun PlayerControlsOverlay(
                 )
             }
 
+            if (state.hasVideoQueue) {
+                PlayerGlassPanel(shape = CircleShape) {
+                    Text(
+                        text = stringResource(
+                            R.string.video_queue_position,
+                            state.videoQueueIndex + 1,
+                            state.videoQueue.size,
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PlayerOnControlMuted,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.weight(1f))
 
             GlassCircleSurface(
@@ -242,8 +262,8 @@ fun PlayerControlsOverlay(
                         overflowExpanded = false
                         onMenuExpandedChange(false)
                     },
-                    containerColor = Color(0xE81B202B),
-                    shape = RoundedCornerShape(18.dp),
+                    containerColor = glassMenuContainerColor(darkTheme = true),
+                    shape = RoundedCornerShape(20.dp),
                 ) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.menu_open), color = PlayerOnControl) },
@@ -321,28 +341,30 @@ fun PlayerControlsOverlay(
             }
         }
 
-        // Center frosted transport controls with morphing Play/Pause/Replay icon and paused frame steppers
+        // Center frosted transport controls — compact layout so all buttons fit cleanly on phones
         Row(
             modifier = Modifier.align(Alignment.Center),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (state.hasVideoQueue) 12.dp else 20.dp),
         ) {
-            if (!state.isEnded && !state.isPlaying) {
+            if (state.hasVideoQueue) {
                 GlassCircleSurface(
                     onClick = {
-                        onUserInteraction()
-                        onStepFrameBack()
+                        if (state.hasPreviousVideo) {
+                            onUserInteraction()
+                            onPreviousVideo()
+                        }
                     },
                     darkGlass = true,
                     modifier = Modifier
                         .size(48.dp)
-                        .testTag("player_step_back_frame_button"),
+                        .testTag("player_previous_video_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.SkipPrevious,
-                        contentDescription = stringResource(R.string.cd_step_back_frame),
-                        tint = PlayerOnControlMuted,
-                        modifier = Modifier.size(22.dp),
+                        contentDescription = stringResource(R.string.cd_previous_video),
+                        tint = if (state.hasPreviousVideo) PlayerOnControl else PlayerOnControlMuted.copy(alpha = 0.35f),
+                        modifier = Modifier.size(24.dp),
                     )
                 }
             }
@@ -381,7 +403,7 @@ fun PlayerControlsOverlay(
                 active = state.isEnded,
                 darkGlass = true,
                 modifier = Modifier
-                    .size(80.dp)
+                    .size(76.dp)
                     .testTag(if (state.isEnded) "player_replay_button" else "player_play_pause_button"),
             ) {
                 AnimatedContent(
@@ -404,7 +426,7 @@ fun PlayerControlsOverlay(
                             else -> stringResource(R.string.cd_play)
                         },
                         tint = PlayerOnControl,
-                        modifier = Modifier.size(42.dp),
+                        modifier = Modifier.size(40.dp),
                     )
                 }
             }
@@ -429,22 +451,24 @@ fun PlayerControlsOverlay(
                 }
             }
 
-            if (!state.isEnded && !state.isPlaying) {
+            if (state.hasVideoQueue) {
                 GlassCircleSurface(
                     onClick = {
-                        onUserInteraction()
-                        onStepFrameForward()
+                        if (state.hasNextVideo) {
+                            onUserInteraction()
+                            onNextVideo()
+                        }
                     },
                     darkGlass = true,
                     modifier = Modifier
                         .size(48.dp)
-                        .testTag("player_step_forward_frame_button"),
+                        .testTag("player_next_video_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.SkipNext,
-                        contentDescription = stringResource(R.string.cd_step_forward_frame),
-                        tint = PlayerOnControlMuted,
-                        modifier = Modifier.size(22.dp),
+                        contentDescription = stringResource(R.string.cd_next_video),
+                        tint = if (state.hasNextVideo) PlayerOnControl else PlayerOnControlMuted.copy(alpha = 0.35f),
+                        modifier = Modifier.size(24.dp),
                     )
                 }
             }
@@ -458,6 +482,53 @@ fun PlayerControlsOverlay(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            if (!state.isEnded && !state.isPlaying) {
+                PlayerGlassPanel(shape = CircleShape) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        IconButton(
+                            onClick = {
+                                onUserInteraction()
+                                onStepFrameBack()
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("player_step_back_frame_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ChevronLeft,
+                                contentDescription = stringResource(R.string.cd_step_back_frame),
+                                tint = PlayerOnControl,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.player_frame_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = PlayerOnControlMuted,
+                        )
+                        IconButton(
+                            onClick = {
+                                onUserInteraction()
+                                onStepFrameForward()
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("player_step_forward_frame_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ChevronRight,
+                                contentDescription = stringResource(R.string.cd_step_forward_frame),
+                                tint = PlayerOnControl,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                    }
+                }
+            }
             state.resumePromptPositionMs?.let { resumedMs ->
                 PlayerGlassPanel(
                     shape = CircleShape,
@@ -586,17 +657,6 @@ fun PlayerControlsOverlay(
                             }
                         }
                     }
-                }
-            }
-
-            if (state.hasUnknownDuration) {
-                PlayerGlassPanel(shape = CircleShape) {
-                    Text(
-                        text = stringResource(R.string.player_unknown_duration_notice),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = PlayerOnControlMuted,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                    )
                 }
             }
 

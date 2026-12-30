@@ -23,19 +23,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Album
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.ElectricBolt
+import androidx.compose.material.icons.outlined.DiscFull
+import androidx.compose.material.icons.outlined.Equalizer
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.WaterDrop
-import androidx.compose.material.icons.outlined.WbTwilight
+import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,99 +47,112 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.settings.AccentColorOption
 import com.example.settings.MusicPlayerTheme
 import com.example.ui.theme.ArtworkGlassBackdrop
 import com.example.ui.theme.ArtworkPalette
 import com.example.ui.theme.DecodedArtworkBackdrop
+import com.example.ui.theme.GlassSheet
+import com.example.ui.theme.LocalIsAmoledTheme
 import com.example.ui.theme.PlayerGlassPanel
 import com.example.ui.theme.PlayerOnControl
 import com.example.ui.theme.PlayerOnControlMuted
 
 @StringRes
 fun MusicPlayerTheme.labelRes(): Int = when (this) {
-    MusicPlayerTheme.ARTWORK_GLASS -> R.string.music_theme_artwork_glass
-    MusicPlayerTheme.VINYL_NOIR -> R.string.music_theme_vinyl_noir
-    MusicPlayerTheme.AURORA_BOREALIS -> R.string.music_theme_aurora
-    MusicPlayerTheme.SUNSET_VELVET -> R.string.music_theme_sunset
-    MusicPlayerTheme.OCEANIC_GLASS -> R.string.music_theme_oceanic
-    MusicPlayerTheme.MIDNIGHT_NEON -> R.string.music_theme_neon
-    MusicPlayerTheme.PURE_OBSIDIAN -> R.string.music_theme_obsidian
+    MusicPlayerTheme.CLASSIC -> R.string.music_theme_classic
+    MusicPlayerTheme.CD -> R.string.music_theme_cd
+    MusicPlayerTheme.VINYL -> R.string.music_theme_vinyl
+    MusicPlayerTheme.CASSETTE -> R.string.music_theme_cassette
+    MusicPlayerTheme.VISUALIZER -> R.string.music_theme_visualizer
+    MusicPlayerTheme.MINIMAL -> R.string.music_theme_minimal
 }
 
 @StringRes
 fun MusicPlayerTheme.descriptionRes(): Int = when (this) {
-    MusicPlayerTheme.ARTWORK_GLASS -> R.string.music_theme_artwork_glass_desc
-    MusicPlayerTheme.VINYL_NOIR -> R.string.music_theme_vinyl_noir_desc
-    MusicPlayerTheme.AURORA_BOREALIS -> R.string.music_theme_aurora_desc
-    MusicPlayerTheme.SUNSET_VELVET -> R.string.music_theme_sunset_desc
-    MusicPlayerTheme.OCEANIC_GLASS -> R.string.music_theme_oceanic_desc
-    MusicPlayerTheme.MIDNIGHT_NEON -> R.string.music_theme_neon_desc
-    MusicPlayerTheme.PURE_OBSIDIAN -> R.string.music_theme_obsidian_desc
+    MusicPlayerTheme.CLASSIC -> R.string.music_theme_classic_desc
+    MusicPlayerTheme.CD -> R.string.music_theme_cd_desc
+    MusicPlayerTheme.VINYL -> R.string.music_theme_vinyl_desc
+    MusicPlayerTheme.CASSETTE -> R.string.music_theme_cassette_desc
+    MusicPlayerTheme.VISUALIZER -> R.string.music_theme_visualizer_desc
+    MusicPlayerTheme.MINIMAL -> R.string.music_theme_minimal_desc
 }
 
 fun MusicPlayerTheme.icon(): ImageVector = when (this) {
-    MusicPlayerTheme.ARTWORK_GLASS -> Icons.Outlined.Image
-    MusicPlayerTheme.VINYL_NOIR -> Icons.Outlined.Album
-    MusicPlayerTheme.AURORA_BOREALIS -> Icons.Outlined.AutoAwesome
-    MusicPlayerTheme.SUNSET_VELVET -> Icons.Outlined.WbTwilight
-    MusicPlayerTheme.OCEANIC_GLASS -> Icons.Outlined.WaterDrop
-    MusicPlayerTheme.MIDNIGHT_NEON -> Icons.Outlined.ElectricBolt
-    MusicPlayerTheme.PURE_OBSIDIAN -> Icons.Outlined.DarkMode
+    MusicPlayerTheme.CLASSIC -> Icons.Outlined.Image
+    MusicPlayerTheme.CD -> Icons.Outlined.DiscFull
+    MusicPlayerTheme.VINYL -> Icons.Outlined.Album
+    MusicPlayerTheme.CASSETTE -> Icons.Outlined.VideoLibrary
+    MusicPlayerTheme.VISUALIZER -> Icons.Outlined.Equalizer
+    MusicPlayerTheme.MINIMAL -> Icons.Outlined.TextFields
+}
+
+@StringRes
+fun AccentColorOption.labelRes(): Int = when (this) {
+    AccentColorOption.BLUE -> R.string.accent_blue
+    AccentColorOption.PURPLE -> R.string.accent_purple
+    AccentColorOption.GREEN -> R.string.accent_green
+    AccentColorOption.ORANGE -> R.string.accent_orange
+    AccentColorOption.RED -> R.string.accent_red
+    AccentColorOption.ARTWORK -> R.string.accent_artwork
 }
 
 /**
  * Resolves the active song player palette for the chosen theme.
- * ARTWORK_GLASS reflects the song banner colors directly; all other themes apply
- * a curated high-contrast palette suited to frosted glass controls.
+ * All 6 themes blend harmonically with the active artwork palette while maintaining
+ * crisp contrast, and honor an optional user accent color override.
  */
-fun MusicPlayerTheme.resolvePalette(artworkPalette: ArtworkPalette): ArtworkPalette = when (this) {
-    MusicPlayerTheme.ARTWORK_GLASS -> artworkPalette
-    MusicPlayerTheme.VINYL_NOIR -> ArtworkPalette(
-        primary = Color(0xFFE5C07B),
-        secondary = Color(0xFFB87B3A),
-        deepBase = Color(0xFF0E0C0A),
-        lightTint = Color(0xFFF6F1E7),
-        hasArtwork = artworkPalette.hasArtwork,
-    )
-    MusicPlayerTheme.AURORA_BOREALIS -> ArtworkPalette(
-        primary = Color(0xFF2CEAA3),
-        secondary = Color(0xFF4E7FFF),
-        deepBase = Color(0xFF071516),
-        lightTint = Color(0xFFE8FBF5),
-        hasArtwork = artworkPalette.hasArtwork,
-    )
-    MusicPlayerTheme.SUNSET_VELVET -> ArtworkPalette(
-        primary = Color(0xFFFF7A59),
-        secondary = Color(0xFFD9468F),
-        deepBase = Color(0xFF1A0C12),
-        lightTint = Color(0xFFFDF0EC),
-        hasArtwork = artworkPalette.hasArtwork,
-    )
-    MusicPlayerTheme.OCEANIC_GLASS -> ArtworkPalette(
-        primary = Color(0xFF38BDF8),
-        secondary = Color(0xFF2563EB),
-        deepBase = Color(0xFF061121),
-        lightTint = Color(0xFFEAF6FE),
-        hasArtwork = artworkPalette.hasArtwork,
-    )
-    MusicPlayerTheme.MIDNIGHT_NEON -> ArtworkPalette(
-        primary = Color(0xFFFF4DCA),
-        secondary = Color(0xFF00E5FF),
-        deepBase = Color(0xFF0B0616),
-        lightTint = Color(0xFFF9ECFD),
-        hasArtwork = artworkPalette.hasArtwork,
-    )
-    MusicPlayerTheme.PURE_OBSIDIAN -> ArtworkPalette(
-        primary = Color(0xFFE2E8F0),
-        secondary = Color(0xFF64748B),
-        deepBase = Color(0xFF000000),
-        lightTint = Color(0xFFF1F5F9),
-        hasArtwork = false,
-    )
+fun MusicPlayerTheme.resolvePalette(
+    artworkPalette: ArtworkPalette,
+    accentOverride: Color? = null,
+): ArtworkPalette {
+    val base = when (this) {
+        MusicPlayerTheme.CLASSIC -> artworkPalette
+        MusicPlayerTheme.CD -> ArtworkPalette(
+            primary = artworkPalette.primary,
+            secondary = Color(0xFF7DD3FC),
+            deepBase = Color(0xFF0A101B),
+            lightTint = Color(0xFFEDF5FD),
+            hasArtwork = artworkPalette.hasArtwork,
+        )
+        MusicPlayerTheme.VINYL -> ArtworkPalette(
+            primary = artworkPalette.primary,
+            secondary = Color(0xFFB88746),
+            deepBase = Color(0xFF0E0C0A),
+            lightTint = Color(0xFFF6F1E7),
+            hasArtwork = artworkPalette.hasArtwork,
+        )
+        MusicPlayerTheme.CASSETTE -> ArtworkPalette(
+            primary = artworkPalette.primary,
+            secondary = Color(0xFFE07A5F),
+            deepBase = Color(0xFF14110F),
+            lightTint = Color(0xFFF5EFE6),
+            hasArtwork = artworkPalette.hasArtwork,
+        )
+        MusicPlayerTheme.VISUALIZER -> ArtworkPalette(
+            primary = artworkPalette.primary,
+            secondary = artworkPalette.secondary,
+            deepBase = Color(0xFF070C14),
+            lightTint = Color(0xFFE8F4FC),
+            hasArtwork = artworkPalette.hasArtwork,
+        )
+        MusicPlayerTheme.MINIMAL -> ArtworkPalette(
+            primary = artworkPalette.primary,
+            secondary = artworkPalette.secondary,
+            deepBase = Color(0xFF050507),
+            lightTint = Color(0xFFF4F5F7),
+            hasArtwork = artworkPalette.hasArtwork,
+        )
+    }
+    return if (accentOverride != null) {
+        base.copy(primary = accentOverride)
+    } else {
+        base
+    }
 }
 
 /**
- * Full-screen backdrop tailored to the chosen Songs Player theme.
+ * Full-screen backdrop tailored to the chosen Now Playing theme and AMOLED setting.
  */
 @Composable
 fun MusicThemeBackdrop(
@@ -151,7 +161,8 @@ fun MusicThemeBackdrop(
     palette: ArtworkPalette,
     modifier: Modifier = Modifier,
 ) {
-    if (theme.isPureBlack) {
+    val isAmoled = LocalIsAmoledTheme.current
+    if (isAmoled) {
         Box(
             modifier = modifier
                 .fillMaxSize()
@@ -168,8 +179,7 @@ fun MusicThemeBackdrop(
             intensity = theme.artworkBlendAlpha,
         )
 
-        if (theme == MusicPlayerTheme.VINYL_NOIR) {
-            // Subtle large turntable concentric grooves across the background
+        if (theme == MusicPlayerTheme.VINYL) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val center = Offset(size.width * 0.5f, size.height * 0.34f)
                 val maxR = size.maxDimension * 0.65f
@@ -185,34 +195,18 @@ fun MusicThemeBackdrop(
                     r += step
                 }
             }
-        } else if (theme == MusicPlayerTheme.MIDNIGHT_NEON) {
-            // Crisp dual neon corner glow vignette
+        } else if (theme == MusicPlayerTheme.VISUALIZER) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
-                        Brush.radialGradient(
+                        Brush.verticalGradient(
                             colors = listOf(
-                                palette.primary.copy(alpha = 0.22f),
+                                palette.primary.copy(alpha = 0.14f),
                                 Color.Transparent,
-                            ),
-                            center = Offset(0f, 0f),
-                            radius = 900f,
-                        ),
-                    ),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                palette.secondary.copy(alpha = 0.20f),
-                                Color.Transparent,
-                            ),
-                            center = Offset(1200f, 2200f),
-                            radius = 900f,
-                        ),
+                                palette.secondary.copy(alpha = 0.14f),
+                            )
+                        )
                     ),
             )
         }
@@ -220,63 +214,7 @@ fun MusicThemeBackdrop(
 }
 
 /**
- * Vinyl groove & gold spindle overlay rendered over the circular album disc in Vinyl Noir mode.
- */
-@Composable
-fun VinylDiscOverlay(
-    accentColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    Canvas(modifier = modifier.fillMaxSize()) {
-        val center = Offset(size.width / 2f, size.height / 2f)
-        val outerR = size.minDimension / 2f
-        val grooveRatios = floatArrayOf(0.95f, 0.90f, 0.85f, 0.80f, 0.75f, 0.70f)
-        grooveRatios.forEachIndexed { idx, ratio ->
-            drawCircle(
-                color = Color.Black.copy(alpha = if (idx % 2 == 0) 0.26f else 0.16f),
-                radius = outerR * ratio,
-                center = center,
-                style = Stroke(width = 1.4.dp.toPx()),
-            )
-        }
-        // Dark vinyl outer sheen band
-        drawCircle(
-            brush = Brush.sweepGradient(
-                colorStops = arrayOf(
-                    0.0f to Color.White.copy(alpha = 0.10f),
-                    0.18f to Color.Transparent,
-                    0.50f to Color.White.copy(alpha = 0.08f),
-                    0.68f to Color.Transparent,
-                    1.0f to Color.White.copy(alpha = 0.10f),
-                ),
-                center = center,
-            ),
-            radius = outerR * 0.96f,
-            center = center,
-            style = Stroke(width = outerR * 0.24f),
-        )
-        // Center turntable spindle ring
-        drawCircle(
-            color = Color(0xFF14110E),
-            radius = outerR * 0.13f,
-            center = center,
-        )
-        drawCircle(
-            color = accentColor.copy(alpha = 0.75f),
-            radius = outerR * 0.13f,
-            center = center,
-            style = Stroke(width = 2.dp.toPx()),
-        )
-        drawCircle(
-            color = accentColor.copy(alpha = 0.92f),
-            radius = outerR * 0.045f,
-            center = center,
-        )
-    }
-}
-
-/**
- * Glassmorphic theme picker modal sheet with live gradient swatch previews.
+ * Glassmorphic theme picker modal sheet featuring live Canvas mini previews for all 6 themes.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -285,22 +223,20 @@ fun MusicPlayerThemeSheet(
     artworkPalette: ArtworkPalette,
     sheetColor: Color,
     accentColor: Color,
+    accentOverride: Color? = null,
     onSelect: (MusicPlayerTheme) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
+    GlassSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = sheetColor,
+        darkTheme = true,
+        containerTint = sheetColor,
         contentColor = PlayerOnControl,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -311,47 +247,39 @@ fun MusicPlayerThemeSheet(
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
             )
             MusicPlayerTheme.entries.forEach { theme ->
-                val preview = theme.resolvePalette(artworkPalette)
+                val previewPalette = theme.resolvePalette(artworkPalette, accentOverride)
                 val isSelected = selected == theme
                 PlayerGlassPanel(
                     shape = RoundedCornerShape(18.dp),
                     accentGlow = isSelected,
-                    accentTint = if (isSelected) preview.primary else accentColor,
+                    accentTint = if (isSelected) previewPalette.primary else accentColor,
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onSelect(theme) }
-                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
                             .testTag("music_theme_option_${theme.name.lowercase()}"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // Miniature live gradient preview swatch
+                        // Live animated Canvas mini preview
                         Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(if (theme.usesVinylDisc) CircleShape else RoundedCornerShape(14.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        colors = if (theme.isPureBlack) {
-                                            listOf(Color(0xFF000000), Color(0xFF1E293B))
-                                        } else {
-                                            listOf(preview.primary, preview.secondary, preview.deepBase)
-                                        },
-                                    ),
-                                )
-                                .border(
-                                    width = 1.dp,
-                                    color = Color.White.copy(alpha = if (isSelected) 0.72f else 0.28f),
-                                    shape = if (theme.usesVinylDisc) CircleShape else RoundedCornerShape(14.dp),
-                                ),
+                            modifier = Modifier.size(56.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = theme.icon(),
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp),
+                            NowPlayingThemeStage(
+                                theme = theme,
+                                title = "Preview",
+                                artist = "P.U Player",
+                                artworkBitmap = null,
+                                isPlaying = true,
+                                progressFraction = 0.42f,
+                                audioBands = FloatArray(12),
+                                accentColor = previewPalette.primary,
+                                secondaryColor = previewPalette.secondary,
+                                deepBaseColor = previewPalette.deepBase,
+                                isPreview = true,
+                                modifier = Modifier.fillMaxSize(),
                             )
                         }
 
@@ -361,7 +289,7 @@ fun MusicPlayerThemeSheet(
                             Text(
                                 text = stringResource(theme.labelRes()),
                                 style = MaterialTheme.typography.bodyLarge,
-                                color = if (isSelected) preview.primary else PlayerOnControl,
+                                color = if (isSelected) previewPalette.primary else PlayerOnControl,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -380,14 +308,14 @@ fun MusicPlayerThemeSheet(
                                 modifier = Modifier
                                     .size(28.dp)
                                     .clip(CircleShape)
-                                    .background(preview.primary.copy(alpha = 0.22f))
-                                    .border(1.dp, preview.primary.copy(alpha = 0.65f), CircleShape),
+                                    .background(previewPalette.primary.copy(alpha = 0.22f))
+                                    .border(1.dp, previewPalette.primary.copy(alpha = 0.65f), CircleShape),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Check,
                                     contentDescription = null,
-                                    tint = preview.primary,
+                                    tint = previewPalette.primary,
                                     modifier = Modifier.size(16.dp),
                                 )
                             }

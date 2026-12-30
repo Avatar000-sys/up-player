@@ -13,14 +13,19 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MusicTrackEntity::class,
         PlaylistEntity::class,
         PlaylistTrackCrossRef::class,
+        MediaFolderEntity::class,
+        IptvPlaylistEntity::class,
+        StreamItemEntity::class,
     ],
-    version = 5,
+    version = 7,
     exportSchema = false,
 )
 abstract class MarqueeDatabase : RoomDatabase() {
     abstract fun recentVideoDao(): RecentVideoDao
     abstract fun musicTrackDao(): MusicTrackDao
     abstract fun playlistDao(): PlaylistDao
+    abstract fun mediaFolderDao(): MediaFolderDao
+    abstract fun streamDao(): StreamDao
 
     companion object {
         private const val DB_NAME = "marquee.db"
@@ -96,13 +101,89 @@ abstract class MarqueeDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `media_folders` (
+                        `treeUri` TEXT NOT NULL,
+                        `displayName` TEXT NOT NULL,
+                        `audioCount` INTEGER NOT NULL DEFAULT 0,
+                        `videoCount` INTEGER NOT NULL DEFAULT 0,
+                        `lastScannedAt` INTEGER NOT NULL,
+                        `addedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`treeUri`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("ALTER TABLE `music_tracks` ADD COLUMN `folderUri` TEXT")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_music_tracks_folderUri` ON `music_tracks` (`folderUri`)"
+                )
+                db.execSQL("ALTER TABLE `recent_videos` ADD COLUMN `addedAt` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE `recent_videos` SET `addedAt` = `lastPlayedAt` WHERE `addedAt` = 0")
+                db.execSQL("ALTER TABLE `recent_videos` ADD COLUMN `folderUri` TEXT")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_recent_videos_folderUri` ON `recent_videos` (`folderUri`)"
+                )
+            }
+        }
+
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `iptv_playlists` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `sourceUri` TEXT NOT NULL,
+                        `isRemote` INTEGER NOT NULL,
+                        `channelCount` INTEGER NOT NULL DEFAULT 0,
+                        `lastUpdatedAt` INTEGER NOT NULL,
+                        `addedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `stream_items` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `url` TEXT NOT NULL,
+                        `groupTitle` TEXT,
+                        `logoUrl` TEXT,
+                        `playlistId` INTEGER,
+                        `isFavorite` INTEGER NOT NULL DEFAULT 0,
+                        `isLive` INTEGER NOT NULL DEFAULT 1,
+                        `lastPlayedAt` INTEGER NOT NULL DEFAULT 0,
+                        `addedAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`playlistId`) REFERENCES `iptv_playlists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_stream_items_playlistId` ON `stream_items` (`playlistId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_stream_items_url` ON `stream_items` (`url`)"
+                )
+            }
+        }
+
         fun create(context: Context): MarqueeDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 MarqueeDatabase::class.java,
                 DB_NAME,
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                )
                 .build()
         }
     }

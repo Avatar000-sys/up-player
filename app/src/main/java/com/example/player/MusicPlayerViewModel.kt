@@ -231,7 +231,7 @@ class MusicPlayerViewModel(
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = MusicPlayerTheme.ARTWORK_GLASS,
+            initialValue = MusicPlayerTheme.CLASSIC,
         )
 
     fun setMusicPlayerTheme(theme: MusicPlayerTheme) {

@@ -57,6 +57,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -83,6 +84,7 @@ import com.example.ui.theme.ArtworkGlassBackdrop
 import com.example.ui.theme.LocalGlassAccent
 import com.example.ui.theme.LocalGlassSecondary
 import com.example.ui.theme.LocalReduceMotion
+import com.example.ui.theme.LocalVideoPlaybackActive
 import com.example.ui.theme.PlayerBackground
 import com.example.ui.theme.PlayerControlSurfaceStrong
 import com.example.ui.theme.PlayerGlassPanel
@@ -133,6 +135,30 @@ fun PlayerScreen(
     var scrubCurrentMs by remember { mutableLongStateOf(0L) }
     var windowBrightness by remember { mutableFloatStateOf(-1f) }
     var overlayClearToken by remember { mutableIntStateOf(0) }
+    var manualRotateOverrideLandscape by remember { mutableStateOf<Boolean?>(null) }
+    val seekAccumulator = remember { DoubleTapSeekAccumulator() }
+    val currentPositionMs by rememberUpdatedState(state.positionMs)
+    val currentDurationMs by rememberUpdatedState(state.durationMs)
+    val currentScaleMode by rememberUpdatedState(state.scaleMode)
+    val currentIsLocked by rememberUpdatedState(state.isLocked)
+    val currentGesturesEnabled by rememberUpdatedState(settings.gesturesEnabled)
+    val currentSkipDurationSec by rememberUpdatedState(settings.skipDurationSec)
+
+    val triggerRelativeSeek: (isForward: Boolean, stepSeconds: Int) -> Unit = { isForward, stepSeconds ->
+        val safeStep = stepSeconds.coerceAtLeast(1)
+        viewModel.skipBySeconds(if (isForward) safeStep else -safeStep)
+        val accumulated = seekAccumulator.registerSeek(
+            isForward = isForward,
+            stepSeconds = safeStep,
+            nowMs = System.currentTimeMillis(),
+        )
+        gestureOverlay = GestureOverlayState.DoubleTapSeek(
+            isForward = accumulated.isForward,
+            seconds = accumulated.totalSeconds,
+            pulse = accumulated.pulse,
+        )
+        overlayClearToken++
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val focusRequester = remember { FocusRequester() }
@@ -238,6 +264,16 @@ fun PlayerScreen(
         }
     }
 
+    // Automatically rotate video according to physical device position (paused when locked or in PiP)
+    DeviceAutoRotateEffect(
+        activity = activity,
+        enabled = settings.autoRotateVideo,
+        isLocked = state.isLocked,
+        isInPipMode = isInPipMode,
+        manualOverrideLandscape = manualRotateOverrideLandscape,
+        onClearManualOverride = { manualRotateOverrideLandscape = null },
+    )
+
     // Restore brightness and orientation on leaving player
     DisposableEffect(activity) {
         onDispose {
@@ -309,11 +345,12 @@ fun PlayerScreen(
     // Auto-clear transient gesture overlays
     LaunchedEffect(overlayClearToken) {
         if (overlayClearToken > 0) {
-            delay(900L)
+            delay(950L)
             if (gestureOverlay !is GestureOverlayState.SpeedBoost &&
                 gestureOverlay !is GestureOverlayState.ScrubPreview
             ) {
                 gestureOverlay = GestureOverlayState.None
+                seekAccumulator.reset()
             }
         }
     }
@@ -346,6 +383,7 @@ fun PlayerScreen(
     CompositionLocalProvider(
         LocalGlassAccent provides posterPalette.primary,
         LocalGlassSecondary provides posterPalette.secondary,
+        LocalVideoPlaybackActive provides true,
     ) {
     Box(
         modifier = Modifier
@@ -366,16 +404,12 @@ fun PlayerScreen(
                         interactionTick++
                         true
                     }
-                    keyEvent.key == Key.DirectionLeft -> {
-                        viewModel.skipBySeconds(-settings.skipDurationSec)
-                        gestureOverlay = GestureOverlayState.DoubleTapSeek(false, settings.skipDurationSec)
-                        overlayClearToken++
+                    keyEvent.key == Key.DirectionLeft || keyEvent.key == Key.J -> {
+                        triggerRelativeSeek(false, if (keyEvent.key == Key.J) DoubleTapSeekZones.DOUBLE_TAP_SEEK_SECONDS else currentSkipDurationSec)
                         true
                     }
-                    keyEvent.key == Key.DirectionRight -> {
-                        viewModel.skipBySeconds(settings.skipDurationSec)
-                        gestureOverlay = GestureOverlayState.DoubleTapSeek(true, settings.skipDurationSec)
-                        overlayClearToken++
+                    keyEvent.key == Key.DirectionRight || keyEvent.key == Key.L -> {
+                        triggerRelativeSeek(true, if (keyEvent.key == Key.L) DoubleTapSeekZones.DOUBLE_TAP_SEEK_SECONDS else currentSkipDurationSec)
                         true
                     }
                     keyEvent.key == Key.DirectionUp -> {
@@ -475,18 +509,13 @@ fun PlayerScreen(
             },
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(
-                    state.isLocked,
-                    settings.gesturesEnabled,
-                    settings.skipDurationSec,
-                    state.durationMs,
-                ) {
+                .pointerInput(currentIsLocked, currentGesturesEnabled) {
                     detectPlayerGestures(
-                        isLocked = state.isLocked,
-                        gesturesEnabled = settings.gesturesEnabled,
+                        isLocked = currentIsLocked,
+                        gesturesEnabled = currentGesturesEnabled,
                         edgeGuardPx = edgeGuardPx,
                         onSingleTap = {
-                            if (state.isLocked) {
+                            if (currentIsLocked) {
                                 showUnlockButton = !showUnlockButton
                             } else {
                                 controlsVisible = !controlsVisible
@@ -494,9 +523,7 @@ fun PlayerScreen(
                             }
                         },
                         onDoubleTapLeft = {
-                            viewModel.skipBySeconds(-settings.skipDurationSec)
-                            gestureOverlay = GestureOverlayState.DoubleTapSeek(false, settings.skipDurationSec)
-                            overlayClearToken++
+                            triggerRelativeSeek(false, DoubleTapSeekZones.DOUBLE_TAP_SEEK_SECONDS)
                         },
                         onDoubleTapCenter = {
                             viewModel.togglePlayPause()
@@ -504,9 +531,7 @@ fun PlayerScreen(
                             interactionTick++
                         },
                         onDoubleTapRight = {
-                            viewModel.skipBySeconds(settings.skipDurationSec)
-                            gestureOverlay = GestureOverlayState.DoubleTapSeek(true, settings.skipDurationSec)
-                            overlayClearToken++
+                            triggerRelativeSeek(true, DoubleTapSeekZones.DOUBLE_TAP_SEEK_SECONDS)
                         },
                         onLongPressStart = {
                             viewModel.beginSpeedBoost()
@@ -517,20 +542,21 @@ fun PlayerScreen(
                             gestureOverlay = GestureOverlayState.None
                         },
                         onHorizontalDragStart = {
-                            scrubStartMs = state.positionMs
-                            scrubCurrentMs = state.positionMs
+                            scrubStartMs = currentPositionMs
+                            scrubCurrentMs = currentPositionMs
                             gestureOverlay = GestureOverlayState.ScrubPreview(scrubCurrentMs, 0L)
                         },
                         onHorizontalDragDelta = { deltaPx, widthPx ->
-                            val spanMs = if (state.durationMs > 0L) {
-                                minOf(state.durationMs, 180_000L).toFloat()
+                            val dur = currentDurationMs
+                            val spanMs = if (dur > 0L) {
+                                minOf(dur, 180_000L).toFloat()
                             } else {
                                 120_000f
                             }
                             val deltaMs = ((deltaPx / widthPx) * spanMs).toLong()
                             scrubCurrentMs = (scrubCurrentMs + deltaMs).let { candidate ->
-                                if (state.durationMs > 0L) {
-                                    candidate.coerceIn(0L, state.durationMs)
+                                if (dur > 0L) {
+                                    candidate.coerceIn(0L, dur)
                                 } else {
                                     candidate.coerceAtLeast(0L)
                                 }
@@ -572,12 +598,12 @@ fun PlayerScreen(
                             overlayClearToken++
                         },
                         onPinchToggle = {
-                            viewModel.toggleScaleMode()
-                            val nextMode = if (state.scaleMode == VideoScaleMode.FIT) {
+                            val nextMode = if (currentScaleMode == VideoScaleMode.FIT) {
                                 VideoScaleMode.FILL
                             } else {
                                 VideoScaleMode.FIT
                             }
+                            viewModel.toggleScaleMode()
                             gestureOverlay = GestureOverlayState.ScaleChanged(nextMode)
                             overlayClearToken++
                         },
@@ -638,8 +664,8 @@ fun PlayerScreen(
                     onOpenSettings = onOpenSettings,
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onReplay = viewModel::replay,
-                    onSkipBack = { viewModel.skipBySeconds(-settings.skipDurationSec) },
-                    onSkipForward = { viewModel.skipBySeconds(settings.skipDurationSec) },
+                    onSkipBack = { triggerRelativeSeek(false, currentSkipDurationSec) },
+                    onSkipForward = { triggerRelativeSeek(true, currentSkipDurationSec) },
                     onSeekTo = viewModel::seekTo,
                     onToggleRemainingTime = viewModel::toggleRemainingTime,
                     onToggleMute = viewModel::toggleMute,
@@ -649,10 +675,12 @@ fun PlayerScreen(
                     onRotate = {
                         val act = activity ?: return@PlayerControlsOverlay
                         val isCurrentlyLandscape = view.width > view.height
-                        act.requestedOrientation = if (isCurrentlyLandscape) {
-                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                        } else {
+                        val targetLandscape = !isCurrentlyLandscape
+                        manualRotateOverrideLandscape = if (settings.autoRotateVideo) targetLandscape else null
+                        act.requestedOrientation = if (targetLandscape) {
                             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        } else {
+                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                         }
                     },
                     onEnterPip = onEnterPip,
@@ -678,6 +706,8 @@ fun PlayerScreen(
                     onOpenSleepTimer = { showSleepSheet = true },
                     onStepFrameBack = { viewModel.stepFrame(-1) },
                     onStepFrameForward = { viewModel.stepFrame(1) },
+                    onPreviousVideo = viewModel::skipToPreviousVideo,
+                    onNextVideo = viewModel::skipToNextVideo,
                     onUserInteraction = { interactionTick++ },
                     modifier = Modifier.fillMaxSize(),
                 )

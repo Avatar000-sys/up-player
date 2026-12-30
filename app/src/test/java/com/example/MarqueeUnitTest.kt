@@ -1,8 +1,14 @@
 package com.example
 
+import com.example.data.DeviceMediaFilter
+import com.example.data.EmbeddedArtPolicy
+import com.example.data.M3uParseResult
+import com.example.data.M3uParser
+import com.example.data.MediaFileClassifier
 import com.example.data.MusicTrackEntity
 import com.example.data.PlaybackSpeeds
 import com.example.data.RecentVideoEntity
+import com.example.data.StreamUrlValidator
 import com.example.player.AbLoopController
 import com.example.player.AbLoopState
 import com.example.player.EqualizerPreset
@@ -15,12 +21,24 @@ import com.example.player.MusicTrackSorter
 import com.example.player.QueueInsertHelper
 import com.example.player.QueueReorderHelper
 import com.example.player.TimeFormatter
+import com.example.player.VideoQueueHelper
+import com.example.player.VisualizerBandMath
+import com.example.settings.AccentColorOption
 import com.example.settings.AppSettings
+import com.example.settings.GlassIntensity
 import com.example.settings.MusicPlayerTheme
 import com.example.settings.ThemeMode
+import com.example.ui.music.MusicAlbumGrouper
 import com.example.ui.music.resolvePalette
+import kotlin.math.PI
+import kotlin.math.sin
 import com.example.ui.theme.ArtworkPalette
 import com.example.ui.theme.ArtworkPaletteExtractor
+import com.example.ui.player.DeviceOrientation
+import com.example.ui.player.DeviceOrientationResolver
+import com.example.ui.player.DoubleTapSeekAccumulator
+import com.example.ui.player.DoubleTapSeekZones
+import com.example.ui.player.DoubleTapZone
 import com.example.ui.welcome.VideoFilter
 import com.example.ui.welcome.VideoLibrarySorter
 import com.example.ui.welcome.VideoLibraryStats
@@ -410,26 +428,373 @@ class MarqueeUnitTest {
     }
 
     @Test
-    fun musicPlayerTheme_parsesSafelyAndResolvesDistinctPalettes() {
-        assertEquals(MusicPlayerTheme.ARTWORK_GLASS, MusicPlayerTheme.fromNameOrDefault(null))
-        assertEquals(MusicPlayerTheme.ARTWORK_GLASS, MusicPlayerTheme.fromNameOrDefault("UNKNOWN_THEME"))
-        assertEquals(MusicPlayerTheme.VINYL_NOIR, MusicPlayerTheme.fromNameOrDefault("VINYL_NOIR"))
-        assertEquals(MusicPlayerTheme.MIDNIGHT_NEON, MusicPlayerTheme.fromNameOrDefault("MIDNIGHT_NEON"))
-        assertEquals(MusicPlayerTheme.PURE_OBSIDIAN, MusicPlayerTheme.fromNameOrDefault("PURE_OBSIDIAN"))
+    fun musicPlayerTheme_parsesSixThemesLegacyNamesAndAccentOverrides() {
+        assertEquals(6, MusicPlayerTheme.entries.size)
+        assertEquals(MusicPlayerTheme.CLASSIC, MusicPlayerTheme.fromNameOrDefault(null))
+        assertEquals(MusicPlayerTheme.CLASSIC, MusicPlayerTheme.fromNameOrDefault("UNKNOWN_THEME"))
+        assertEquals(MusicPlayerTheme.VINYL, MusicPlayerTheme.fromNameOrDefault("VINYL_NOIR"))
+        assertEquals(MusicPlayerTheme.VISUALIZER, MusicPlayerTheme.fromNameOrDefault("MIDNIGHT_NEON"))
+        assertEquals(MusicPlayerTheme.VISUALIZER, MusicPlayerTheme.fromNameOrDefault("AURORA_BOREALIS"))
+        assertEquals(MusicPlayerTheme.MINIMAL, MusicPlayerTheme.fromNameOrDefault("PURE_OBSIDIAN"))
+        assertEquals(MusicPlayerTheme.CD, MusicPlayerTheme.fromNameOrDefault("OCEANIC_GLASS"))
+        assertEquals(MusicPlayerTheme.CASSETTE, MusicPlayerTheme.fromNameOrDefault("SUNSET_VELVET"))
 
         val customArtwork = ArtworkPaletteExtractor.extractFromPixels(IntArray(20) { 0xFF43A047.toInt() })
-        assertEquals(customArtwork, MusicPlayerTheme.ARTWORK_GLASS.resolvePalette(customArtwork))
+        assertEquals(customArtwork, MusicPlayerTheme.CLASSIC.resolvePalette(customArtwork))
 
-        assertTrue(MusicPlayerTheme.VINYL_NOIR.usesVinylDisc)
-        assertFalse(MusicPlayerTheme.AURORA_BOREALIS.usesVinylDisc)
-        assertTrue(MusicPlayerTheme.MIDNIGHT_NEON.usesNeonRim)
-        assertTrue(MusicPlayerTheme.PURE_OBSIDIAN.isPureBlack)
-        assertEquals(0f, MusicPlayerTheme.PURE_OBSIDIAN.artworkBlendAlpha, 0.0001f)
+        val overrideColor = androidx.compose.ui.graphics.Color(0xFF8B5CF6)
+        assertEquals(overrideColor, MusicPlayerTheme.VINYL.resolvePalette(customArtwork, overrideColor).primary)
+        assertTrue(MusicPlayerTheme.VINYL.usesVinylDisc)
+        assertTrue(MusicPlayerTheme.CD.usesCdDisc)
+        assertFalse(MusicPlayerTheme.CASSETTE.usesVinylDisc)
 
-        val resolvedDistinct = MusicPlayerTheme.entries
-            .filter { it != MusicPlayerTheme.ARTWORK_GLASS }
-            .map { it.resolvePalette(customArtwork).primary }
-            .toSet()
-        assertEquals(MusicPlayerTheme.entries.size - 1, resolvedDistinct.size)
+        assertTrue(AppSettings.resolveDarkTheme(ThemeMode.AMOLED, systemIsDark = false))
+        assertTrue(AppSettings.resolveDarkTheme(ThemeMode.AMOLED, systemIsDark = true))
+        assertEquals(AccentColorOption.ARTWORK, AccentColorOption.fromNameOrDefault(null))
+        assertEquals(AccentColorOption.PURPLE, AccentColorOption.fromNameOrDefault("PURPLE"))
+        assertNull(AccentColorOption.ARTWORK.hexArgb)
+    }
+
+    @Test
+    fun mediaFileClassifier_classifiesSupportedAudioAndVideoFormats() {
+        assertEquals(MediaFileClassifier.MediaKind.AUDIO, MediaFileClassifier.classify("song.mp3", null))
+        assertEquals(MediaFileClassifier.MediaKind.AUDIO, MediaFileClassifier.classify("track.FLAC", "application/octet-stream"))
+        assertEquals(MediaFileClassifier.MediaKind.AUDIO, MediaFileClassifier.classify("voice.opus", null))
+        assertEquals(MediaFileClassifier.MediaKind.AUDIO, MediaFileClassifier.classify("track", "audio/mpeg"))
+
+        assertEquals(MediaFileClassifier.MediaKind.VIDEO, MediaFileClassifier.classify("clip.mp4", null))
+        assertEquals(MediaFileClassifier.MediaKind.VIDEO, MediaFileClassifier.classify("movie.MKV", null))
+        assertEquals(MediaFileClassifier.MediaKind.VIDEO, MediaFileClassifier.classify("demo.webm", null))
+        assertEquals(MediaFileClassifier.MediaKind.VIDEO, MediaFileClassifier.classify("old.3gp", null))
+        assertEquals(MediaFileClassifier.MediaKind.VIDEO, MediaFileClassifier.classify("film.mov", null))
+
+        assertNull(MediaFileClassifier.classify("notes.txt", "text/plain"))
+        assertNull(MediaFileClassifier.classify("photo.jpg", "image/jpeg"))
+        assertEquals("my.cool.song", MediaFileClassifier.stripExtension("my.cool.song.mp3", "Untitled"))
+    }
+
+    @Test
+    fun videoQueueHelper_handlesNextPreviousAndBounds() {
+        assertEquals(1, VideoQueueHelper.nextIndex(currentIndex = 0, size = 3))
+        assertNull(VideoQueueHelper.nextIndex(currentIndex = 2, size = 3))
+        assertNull(VideoQueueHelper.nextIndex(currentIndex = 0, size = 0))
+
+        assertEquals(1, VideoQueueHelper.previousIndex(currentIndex = 2, size = 3))
+        assertNull(VideoQueueHelper.previousIndex(currentIndex = 0, size = 3))
+        assertNull(VideoQueueHelper.previousIndex(currentIndex = -1, size = 3))
+    }
+
+    @Test
+    fun visualizerBandMath_distinguishesSineWaveFromSilenceAndSmoothsLevels() {
+        val silence = FloatArray(256)
+        val silentBands = FloatArray(VisualizerBandMath.BAND_COUNT)
+        VisualizerBandMath.computeBands(silence, silence.size, 44_100, silentBands)
+        assertTrue(silentBands.all { it == 0f })
+
+        val sine = FloatArray(256) { i -> sin(2.0 * PI * 440.0 * i / 44_100.0).toFloat() * 0.8f }
+        val activeBands = FloatArray(VisualizerBandMath.BAND_COUNT)
+        VisualizerBandMath.computeBands(sine, sine.size, 44_100, activeBands)
+        assertTrue(activeBands.any { it > 0.25f })
+        assertTrue(activeBands.all { it in 0f..1f })
+
+        val smoothed = FloatArray(VisualizerBandMath.BAND_COUNT)
+        VisualizerBandMath.smooth(silentBands, activeBands, smoothed, attack = 0.5f, decay = 0.1f)
+        assertTrue(smoothed.any { it > 0f && it <= 0.5f })
+    }
+
+    @Test
+    fun glassIntensity_parsesMapsAndRespectsPureGlassAlphaRanges() {
+        assertEquals(GlassIntensity.BALANCED, GlassIntensity.fromNameOrDefault(null))
+        assertEquals(GlassIntensity.BALANCED, GlassIntensity.fromNameOrDefault("UNKNOWN"))
+        assertEquals(GlassIntensity.CLEAR, GlassIntensity.fromNameOrDefault("CLEAR"))
+        assertEquals(GlassIntensity.FROSTED, GlassIntensity.fromNameOrDefault("FROSTED"))
+
+        assertEquals(GlassIntensity.CLEAR, GlassIntensity.fromSliderIndex(-1))
+        assertEquals(GlassIntensity.CLEAR, GlassIntensity.fromSliderIndex(0))
+        assertEquals(GlassIntensity.BALANCED, GlassIntensity.fromSliderIndex(1))
+        assertEquals(GlassIntensity.FROSTED, GlassIntensity.fromSliderIndex(2))
+        assertEquals(GlassIntensity.FROSTED, GlassIntensity.fromSliderIndex(99))
+
+        GlassIntensity.entries.forEach { level ->
+            assertTrue("darkWhiteAlpha out of 8-15% range: ${level.darkWhiteAlpha}", level.darkWhiteAlpha in 0.08f..0.15f)
+            assertTrue("lightWhiteAlpha out of 40-60% range: ${level.lightWhiteAlpha}", level.lightWhiteAlpha in 0.40f..0.60f)
+        }
+        assertTrue(GlassIntensity.CLEAR.blurDp < GlassIntensity.BALANCED.blurDp)
+        assertTrue(GlassIntensity.BALANCED.blurDp < GlassIntensity.FROSTED.blurDp)
+
+        val defaults = AppSettings()
+        assertEquals(GlassIntensity.BALANCED, defaults.glassIntensity)
+        assertFalse(defaults.reduceTransparency)
+        assertFalse(defaults.initialDeviceScanDone)
+        assertTrue(defaults.autoRotateVideo)
+    }
+
+    @Test
+    fun deviceOrientationResolver_mapsAnglesHysteresisAndOverrides() {
+        assertNull(DeviceOrientationResolver.resolve(DeviceOrientationResolver.ORIENTATION_UNKNOWN, null))
+        assertNull(DeviceOrientationResolver.resolve(400, DeviceOrientation.PORTRAIT))
+
+        assertEquals(DeviceOrientation.PORTRAIT, DeviceOrientationResolver.resolve(0, null))
+        assertEquals(DeviceOrientation.PORTRAIT, DeviceOrientationResolver.resolve(350, null))
+        assertEquals(DeviceOrientation.REVERSE_LANDSCAPE, DeviceOrientationResolver.resolve(90, null))
+        assertEquals(DeviceOrientation.REVERSE_PORTRAIT, DeviceOrientationResolver.resolve(180, null))
+        assertEquals(DeviceOrientation.LANDSCAPE, DeviceOrientationResolver.resolve(270, null))
+
+        // Inside diagonal zone (45°), keep current orientation to prevent flicker
+        assertEquals(DeviceOrientation.PORTRAIT, DeviceOrientationResolver.resolve(45, DeviceOrientation.PORTRAIT))
+        assertEquals(DeviceOrientation.REVERSE_LANDSCAPE, DeviceOrientationResolver.resolve(45, DeviceOrientation.REVERSE_LANDSCAPE))
+        assertEquals(DeviceOrientation.LANDSCAPE, DeviceOrientationResolver.resolve(225, DeviceOrientation.LANDSCAPE))
+
+        // Manual override holds until physical device axis matches
+        assertEquals(true, DeviceOrientationResolver.nextManualOverride(DeviceOrientation.PORTRAIT, manualOverrideLandscape = true))
+        assertNull(DeviceOrientationResolver.nextManualOverride(DeviceOrientation.LANDSCAPE, manualOverrideLandscape = true))
+        assertNull(DeviceOrientationResolver.nextManualOverride(DeviceOrientation.REVERSE_LANDSCAPE, manualOverrideLandscape = true))
+        assertEquals(false, DeviceOrientationResolver.nextManualOverride(DeviceOrientation.LANDSCAPE, manualOverrideLandscape = false))
+        assertNull(DeviceOrientationResolver.nextManualOverride(DeviceOrientation.PORTRAIT, manualOverrideLandscape = false))
+        assertNull(DeviceOrientationResolver.nextManualOverride(DeviceOrientation.REVERSE_PORTRAIT, manualOverrideLandscape = false))
+        assertNull(DeviceOrientationResolver.nextManualOverride(DeviceOrientation.LANDSCAPE, manualOverrideLandscape = null))
+    }
+
+    @Test
+    fun deviceMediaFilter_filtersAudioVideoTimestampsAndMetadata() {
+        // Music flagged tracks included even if short; non-music requires >= 5s
+        assertTrue(
+            DeviceMediaFilter.shouldIncludeAudio(
+                displayName = "intro.mp3",
+                mimeType = "audio/mpeg",
+                sizeBytes = 1024L,
+                durationMs = 2_000L,
+                isMusic = true,
+                isPending = false,
+            )
+        )
+        assertFalse(
+            DeviceMediaFilter.shouldIncludeAudio(
+                displayName = "click.ogg",
+                mimeType = "audio/ogg",
+                sizeBytes = 512L,
+                durationMs = 1_000L,
+                isMusic = false,
+                isPending = false,
+            )
+        )
+        assertTrue(
+            DeviceMediaFilter.shouldIncludeAudio(
+                displayName = "podcast.m4a",
+                mimeType = "audio/mp4",
+                sizeBytes = 50_000L,
+                durationMs = 6_000L,
+                isMusic = false,
+                isPending = false,
+            )
+        )
+        // Reject pending, zero-byte, and unsupported files
+        assertFalse(DeviceMediaFilter.shouldIncludeAudio("song.mp3", "audio/mpeg", 1024L, 120_000L, true, isPending = true))
+        assertFalse(DeviceMediaFilter.shouldIncludeAudio("song.mp3", "audio/mpeg", 0L, 120_000L, true, isPending = false))
+        assertFalse(DeviceMediaFilter.shouldIncludeAudio("clip.mp4", "video/mp4", 1024L, 120_000L, true, isPending = false))
+
+        // Video rules
+        assertTrue(DeviceMediaFilter.shouldIncludeVideo("movie.mp4", "video/mp4", 10_000L, isPending = false))
+        assertTrue(DeviceMediaFilter.shouldIncludeVideo("clip.mkv", "application/octet-stream", null, isPending = false))
+        assertFalse(DeviceMediaFilter.shouldIncludeVideo("clip.mp4", "video/mp4", 10_000L, isPending = true))
+        assertFalse(DeviceMediaFilter.shouldIncludeVideo("empty.mp4", "video/mp4", 0L, isPending = false))
+        assertFalse(DeviceMediaFilter.shouldIncludeVideo("song.mp3", "audio/mpeg", 10_000L, isPending = false))
+
+        // Timestamp normalization (seconds -> ms)
+        assertEquals(1_700_000_000_000L, DeviceMediaFilter.normalizeMediaStoreTimestampMs(1_700_000_000L, fallbackMs = 42L))
+        assertEquals(42L, DeviceMediaFilter.normalizeMediaStoreTimestampMs(0L, fallbackMs = 42L))
+        assertEquals(42L, DeviceMediaFilter.normalizeMediaStoreTimestampMs(-5L, fallbackMs = 42L))
+
+        // Metadata cleaning
+        assertNull(DeviceMediaFilter.cleanMetadataText(null))
+        assertNull(DeviceMediaFilter.cleanMetadataText("   "))
+        assertNull(DeviceMediaFilter.cleanMetadataText("<unknown>"))
+        assertEquals("Pink Floyd", DeviceMediaFilter.cleanMetadataText("  Pink Floyd  "))
+    }
+
+    @Test
+    fun streamUrlValidator_validatesSchemesBadgesAndMimeHints() {
+        assertEquals("https://example.com/live/stream.m3u8", StreamUrlValidator.normalizeAndValidateStreamUrl("  https://example.com/live/stream.m3u8  "))
+        assertEquals("http://iptv.local:8080/ch1.ts", StreamUrlValidator.normalizeAndValidateStreamUrl("http://iptv.local:8080/ch1.ts"))
+        assertEquals("rtsp://cam.local:554/stream1", StreamUrlValidator.normalizeAndValidateStreamUrl("rtsp://cam.local:554/stream1"))
+
+        assertNull(StreamUrlValidator.normalizeAndValidateStreamUrl("javascript:alert(1)"))
+        assertNull(StreamUrlValidator.normalizeAndValidateStreamUrl("file:///sdcard/movie.mp4"))
+        assertNull(StreamUrlValidator.normalizeAndValidateStreamUrl("content://media/external/video/1"))
+        assertNull(StreamUrlValidator.normalizeAndValidateStreamUrl("data:text/html,hi"))
+        assertNull(StreamUrlValidator.normalizeAndValidateStreamUrl("not a url"))
+        assertNull(StreamUrlValidator.normalizeAndValidatePlaylistUrl("rtsp://cam.local/live"))
+
+        assertTrue(StreamUrlValidator.isNetworkStream("https://example.com/a.m3u8"))
+        assertTrue(StreamUrlValidator.isNetworkStream("rtsp://example.com/cam"))
+        assertFalse(StreamUrlValidator.isNetworkStream("content://media/1"))
+
+        assertEquals("HLS", StreamUrlValidator.detectProtocolBadge("https://cdn.example.com/master.m3u8?token=abc"))
+        assertEquals("DASH", StreamUrlValidator.detectProtocolBadge("https://cdn.example.com/manifest.mpd"))
+        assertEquals("RTSP", StreamUrlValidator.detectProtocolBadge("rtsp://10.0.0.2/live"))
+        assertEquals("application/x-mpegURL", StreamUrlValidator.inferMimeType("https://cdn.example.com/live.m3u8"))
+        assertEquals("application/dash+xml", StreamUrlValidator.inferMimeType("https://cdn.example.com/live.mpd"))
+        assertEquals("live news hd", StreamUrlValidator.deriveTitleFromUrl("https://cdn.example.com/streams/live_news-hd.m3u8"))
+    }
+
+    @Test
+    fun m3uParser_parsesIptvChannelsAndDetectsHlsManifest() {
+        val hlsManifest = """
+            #EXTM3U
+            #EXT-X-VERSION:3
+            #EXT-X-TARGETDURATION:6
+            #EXTINF:6.0,
+            segment0.ts
+            #EXTINF:6.0,
+            segment1.ts
+        """.trimIndent()
+        assertEquals(M3uParseResult.HlsMediaPlaylist, M3uParser.parse(hlsManifest))
+
+        val iptvPlaylist = """
+            #EXTM3U
+            #EXTINF:-1 tvg-logo="https://example.com/logo1.png" group-title="News, Live",World News HD
+            #EXTVLCOPT:network-caching=1000
+            https://stream.example.com/news.m3u8
+            #EXTINF:-1 tvg-name="Sports One"
+            #EXTGRP:Sports
+            http://stream.example.com/sports.ts
+            #EXTINF:-1,Bad Link
+            javascript:alert(1)
+            #EXTINF:120,Sample VOD
+            https://stream.example.com/movie.mp4
+        """.trimIndent()
+        val parsed = M3uParser.parse(iptvPlaylist) as M3uParseResult.ChannelList
+        assertEquals(3, parsed.channels.size)
+        assertEquals(1, parsed.skippedCount)
+
+        assertEquals("World News HD", parsed.channels[0].title)
+        assertEquals("News, Live", parsed.channels[0].groupTitle)
+        assertEquals("https://example.com/logo1.png", parsed.channels[0].logoUrl)
+        assertTrue(parsed.channels[0].isLive)
+
+        assertEquals("Sports One", parsed.channels[1].title)
+        assertEquals("Sports", parsed.channels[1].groupTitle)
+        assertTrue(parsed.channels[1].isLive)
+
+        assertEquals("Sample VOD", parsed.channels[2].title)
+        assertFalse(parsed.channels[2].isLive)
+    }
+
+    @Test
+    fun doubleTapSeekZones_classifiesLeftCenterRightSafely() {
+        assertEquals(DoubleTapZone.CENTER, DoubleTapSeekZones.classify(50f, 0f))
+        assertEquals(DoubleTapZone.LEFT, DoubleTapSeekZones.classify(0f, 1000f))
+        assertEquals(DoubleTapZone.LEFT, DoubleTapSeekZones.classify(379f, 1000f))
+        assertEquals(DoubleTapZone.CENTER, DoubleTapSeekZones.classify(380f, 1000f))
+        assertEquals(DoubleTapZone.CENTER, DoubleTapSeekZones.classify(500f, 1000f))
+        assertEquals(DoubleTapZone.CENTER, DoubleTapSeekZones.classify(620f, 1000f))
+        assertEquals(DoubleTapZone.RIGHT, DoubleTapSeekZones.classify(621f, 1000f))
+        assertEquals(DoubleTapZone.RIGHT, DoubleTapSeekZones.classify(1000f, 1000f))
+        assertEquals(10, DoubleTapSeekZones.DOUBLE_TAP_SEEK_SECONDS)
+    }
+
+    @Test
+    fun doubleTapSeekAccumulator_stacksSameDirectionAndResetsOnSwitchOrTimeout() {
+        val acc = DoubleTapSeekAccumulator(windowMs = 950L)
+
+        val f1 = acc.registerSeek(isForward = true, stepSeconds = 10, nowMs = 1_000L)
+        assertTrue(f1.isForward)
+        assertEquals(10, f1.totalSeconds)
+        assertEquals(1, f1.pulse)
+
+        val f2 = acc.registerSeek(isForward = true, stepSeconds = 10, nowMs = 1_400L)
+        assertEquals(20, f2.totalSeconds)
+        assertEquals(2, f2.pulse)
+
+        val f3 = acc.registerSeek(isForward = true, stepSeconds = 10, nowMs = 2_300L)
+        assertEquals(30, f3.totalSeconds)
+        assertEquals(3, f3.pulse)
+
+        // Switching to backward resets cumulative count immediately
+        val b1 = acc.registerSeek(isForward = false, stepSeconds = 10, nowMs = 2_500L)
+        assertFalse(b1.isForward)
+        assertEquals(10, b1.totalSeconds)
+
+        val b2 = acc.registerSeek(isForward = false, stepSeconds = 10, nowMs = 2_900L)
+        assertEquals(20, b2.totalSeconds)
+
+        // Waiting beyond window resets cumulative count
+        val bExpired = acc.registerSeek(isForward = false, stepSeconds = 10, nowMs = 4_000L)
+        assertEquals(10, bExpired.totalSeconds)
+
+        // Explicit reset clears state
+        acc.reset()
+        val fReset = acc.registerSeek(isForward = true, stepSeconds = 10, nowMs = 4_100L)
+        assertEquals(10, fReset.totalSeconds)
+    }
+
+    @Test
+    fun embeddedArtPolicy_skipsMediaStoreApi29AndUnsupportedContainers() {
+        assertFalse(
+            EmbeddedArtPolicy.shouldQueryRetrieverEmbeddedPicture(
+                mimeType = "audio/mpeg",
+                uriString = "content://media/external/audio/media/42",
+                isMediaStoreOnApi29Plus = true,
+            )
+        )
+        assertFalse(
+            EmbeddedArtPolicy.shouldQueryRetrieverEmbeddedPicture(
+                mimeType = "audio/x-wav",
+                uriString = "content://com.android.externalstorage.documents/document/clip.wav",
+                isMediaStoreOnApi29Plus = false,
+            )
+        )
+        assertFalse(
+            EmbeddedArtPolicy.shouldQueryRetrieverEmbeddedPicture(
+                mimeType = "application/octet-stream",
+                uriString = "content://com.android.externalstorage.documents/document/ringtone.MID?token=1",
+                isMediaStoreOnApi29Plus = false,
+            )
+        )
+        assertTrue(
+            EmbeddedArtPolicy.shouldQueryRetrieverEmbeddedPicture(
+                mimeType = "audio/mpeg",
+                uriString = "content://com.android.externalstorage.documents/document/song.mp3",
+                isMediaStoreOnApi29Plus = false,
+            )
+        )
+        assertTrue(
+            EmbeddedArtPolicy.shouldQueryRetrieverEmbeddedPicture(
+                mimeType = "audio/flac",
+                uriString = "content://com.android.externalstorage.documents/document/album.flac",
+                isMediaStoreOnApi29Plus = false,
+            )
+        )
+    }
+
+    @Test
+    fun musicAlbumGrouper_groupsSortsAndFiltersTracks() {
+        val t1 = MusicTrackEntity(uri = "1", title = "Song B", artist = "Alpha", album = "Midnight", durationMs = 120_000L, albumArtPath = "/art/m.jpg")
+        val t2 = MusicTrackEntity(uri = "2", title = "Song A", artist = "Alpha", album = "midnight", durationMs = 180_000L)
+        val t3 = MusicTrackEntity(uri = "3", title = "Dawn", artist = "Beta", album = "Aurora", durationMs = 200_000L)
+        val t4 = MusicTrackEntity(uri = "4", title = "Voice Memo", artist = "Me", album = null, durationMs = 45_000L)
+        val t5 = MusicTrackEntity(uri = "5", title = "Clip", artist = "Other", album = "   ", durationMs = 30_000L)
+        val all = listOf(t1, t2, t3, t4, t5)
+
+        val grouped = MusicAlbumGrouper.group(all, unknownAlbumLabel = "Unknown album")
+        assertEquals(listOf("Aurora", "Midnight", "Unknown album"), grouped.map { it.title })
+
+        val midnight = grouped[1]
+        assertEquals(2, midnight.trackCount)
+        assertEquals(300_000L, midnight.totalDurationMs)
+        assertEquals("Alpha", midnight.artist)
+        assertEquals("/art/m.jpg", midnight.artworkPath)
+        assertEquals(listOf("Song A", "Song B"), midnight.tracks.map { it.title })
+
+        val unknown = grouped[2]
+        assertEquals(2, unknown.trackCount)
+        assertEquals("Other +1", unknown.artist)
+        assertEquals(75_000L, unknown.totalDurationMs)
+
+        // Filter by album title, artist, or song title
+        assertEquals(listOf("Aurora"), MusicAlbumGrouper.group(all, query = "beta").map { it.title })
+        assertEquals(listOf("Midnight"), MusicAlbumGrouper.group(all, query = "song b").map { it.title })
+        assertTrue(MusicAlbumGrouper.group(all, query = "nonexistent").isEmpty())
     }
 }
+

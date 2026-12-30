@@ -21,6 +21,8 @@ import androidx.media3.session.SessionToken
 import com.example.R
 import com.example.data.RecentVideoEntity
 import com.example.data.RecentVideoRepository
+import com.example.data.StreamRepository
+import com.example.data.StreamUrlValidator
 import com.example.data.SubtitleValidator
 import com.example.data.TrackOption
 import com.example.data.VideoError
@@ -51,6 +53,7 @@ class PlayerViewModel(
     private val appContext: Context,
     private val recentVideoRepository: RecentVideoRepository,
     private val settingsRepository: SettingsRepository,
+    private val streamRepository: StreamRepository? = null,
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings.stateIn(
@@ -79,6 +82,7 @@ class PlayerViewModel(
     private var currentExternalSubConfig: MediaItem.SubtitleConfiguration? = null
     private var cachedFileSize: Long? = null
     private var cachedMimeType: String? = null
+    private val queueTitles = mutableMapOf<String, String>()
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -103,7 +107,7 @@ class PlayerViewModel(
             }
             if (playbackState == Player.STATE_READY) {
                 val uri = _uiState.value.currentUri
-                if (uri != null && duration > 0L) {
+                if (uri != null && duration > 0L && !StreamUrlValidator.isNetworkStream(uri)) {
                     viewModelScope.launch {
                         recentVideoRepository.updateDimensions(
                             uri = uri,
@@ -119,6 +123,8 @@ class PlayerViewModel(
                 saveCurrentProgress()
                 if (_uiState.value.sleepTimerOption == SleepTimerOption.END_OF_TRACK) {
                     clearSleepTimer()
+                } else if (!_uiState.value.isLooping && _uiState.value.hasNextVideo) {
+                    skipToNextVideo()
                 }
             }
         }
@@ -130,7 +136,7 @@ class PlayerViewModel(
                 }
                 val uri = _uiState.value.currentUri
                 val dur = _uiState.value.durationMs
-                if (uri != null) {
+                if (uri != null && !StreamUrlValidator.isNetworkStream(uri)) {
                     viewModelScope.launch {
                         recentVideoRepository.updateDimensions(
                             uri = uri,
@@ -220,6 +226,42 @@ class PlayerViewModel(
         refreshVideoInfo()
     }
 
+    fun setVideoQueue(
+        uris: List<String>,
+        startIndex: Int = 0,
+        shuffle: Boolean = false,
+        titlesByUri: Map<String, String> = emptyMap(),
+    ): String? {
+        queueTitles.clear()
+        if (titlesByUri.isNotEmpty()) {
+            queueTitles.putAll(titlesByUri)
+        }
+        if (uris.isEmpty()) {
+            _uiState.update { it.copy(videoQueue = emptyList(), videoQueueIndex = -1) }
+            return null
+        }
+        val queue = if (shuffle && uris.size > 1) uris.shuffled() else uris
+        val safeIdx = if (shuffle) 0 else startIndex.coerceIn(0, queue.lastIndex)
+        _uiState.update { it.copy(videoQueue = queue, videoQueueIndex = safeIdx) }
+        return queue[safeIdx]
+    }
+
+    fun skipToPreviousVideo() {
+        val state = _uiState.value
+        val prevIdx = VideoQueueHelper.previousIndex(state.videoQueueIndex, state.videoQueue.size) ?: return
+        val targetUri = state.videoQueue[prevIdx]
+        _uiState.update { it.copy(videoQueueIndex = prevIdx) }
+        openVideo(targetUri, forceReload = true)
+    }
+
+    fun skipToNextVideo() {
+        val state = _uiState.value
+        val nextIdx = VideoQueueHelper.nextIndex(state.videoQueueIndex, state.videoQueue.size) ?: return
+        val targetUri = state.videoQueue[nextIdx]
+        _uiState.update { it.copy(videoQueueIndex = nextIdx) }
+        openVideo(targetUri, forceReload = true)
+    }
+
     fun openVideo(uriString: String, forceReload: Boolean = false) {
         val controller = mediaController
         if (controller == null) {
@@ -231,10 +273,97 @@ class PlayerViewModel(
             return
         }
 
+        val currentQueue = _uiState.value.videoQueue
+        val queueIdx = currentQueue.indexOf(uriString)
+        if (queueIdx >= 0) {
+            _uiState.update { it.copy(videoQueueIndex = queueIdx) }
+        }
+
+        val isNetworkStream = StreamUrlValidator.isNetworkStream(uriString)
         val uri = Uri.parse(uriString)
-        recentVideoRepository.persistReadPermission(uri)
+        if (!isNetworkStream) {
+            recentVideoRepository.persistReadPermission(uri)
+        }
 
         viewModelScope.launch {
+            if (isNetworkStream) {
+                val validUrl = StreamUrlValidator.normalizeAndValidateStreamUrl(uriString)
+                if (validUrl == null) {
+                    _uiState.update {
+                        it.copy(
+                            currentUri = uriString,
+                            title = StreamUrlValidator.deriveTitleFromUrl(uriString),
+                            error = VideoError(
+                                kind = VideoErrorKind.NETWORK_ERROR,
+                                title = appContext.getString(R.string.error_title_network),
+                                message = appContext.getString(R.string.stream_invalid_url),
+                                uri = uriString,
+                                canOfferRemoveFromRecent = false,
+                            ),
+                            isPlaying = false,
+                            isBuffering = false,
+                            isInRecentHistory = false,
+                            posterPath = null,
+                        )
+                    }
+                    return@launch
+                }
+
+                if (_uiState.value.currentUri != uriString) {
+                    currentExternalSubConfig = null
+                }
+
+                val currentSettings = settingsRepository.settings.first()
+                val savedStream = streamRepository?.getStreamByUrl(validUrl)
+                val displayTitle = queueTitles[validUrl]
+                    ?: savedStream?.title
+                    ?: StreamUrlValidator.deriveTitleFromUrl(validUrl)
+                val mimeHint = StreamUrlValidator.inferMimeType(validUrl)
+                cachedFileSize = null
+                cachedMimeType = mimeHint
+
+                _uiState.update {
+                    it.copy(
+                        currentUri = validUrl,
+                        title = displayTitle,
+                        error = null,
+                        isEnded = false,
+                        positionMs = 0L,
+                        durationMs = 0L,
+                        hasUnknownDuration = false,
+                        externalSubtitleName = currentExternalSubConfig?.label,
+                        resumePromptPositionMs = null,
+                        isInRecentHistory = false,
+                        isLocked = false,
+                        scaleMode = VideoScaleMode.FIT,
+                        isSpeedBoostActive = false,
+                        abLoop = AbLoopState(),
+                        videoFrameRateHz = 0f,
+                        posterPath = null,
+                    )
+                }
+
+                val mediaItem = buildMediaItem(
+                    uri = Uri.parse(validUrl),
+                    title = displayTitle,
+                    subtitleConfig = currentExternalSubConfig,
+                    mimeTypeHint = mimeHint,
+                )
+                controller.repeatMode = if (currentSettings.loopByDefault) {
+                    Player.REPEAT_MODE_ONE
+                } else {
+                    Player.REPEAT_MODE_OFF
+                }
+                controller.setMediaItem(mediaItem, 0L)
+                controller.prepare()
+                controller.playWhenReady = true
+                speedBeforeBoost = controller.playbackParameters.speed
+
+                streamRepository?.markPlayed(validUrl)
+                refreshVideoInfo()
+                return@launch
+            }
+
             val existingRecent = recentVideoRepository.getByUri(uriString)
             val access = recentVideoRepository.inspectAccess(uri)
             if (access != RecentVideoRepository.UriAccessResult.Ok) {
@@ -330,6 +459,7 @@ class PlayerViewModel(
         uri: Uri,
         title: String,
         subtitleConfig: MediaItem.SubtitleConfiguration?,
+        mimeTypeHint: String? = null,
     ): MediaItem {
         val builder = MediaItem.Builder()
             .setUri(uri)
@@ -339,6 +469,9 @@ class PlayerViewModel(
                     .setTitle(title)
                     .build()
             )
+        if (!mimeTypeHint.isNullOrBlank()) {
+            builder.setMimeType(mimeTypeHint)
+        }
         if (subtitleConfig != null) {
             builder.setSubtitleConfigurations(listOf(subtitleConfig))
         }
@@ -644,6 +777,7 @@ class PlayerViewModel(
 
     fun saveCurrentProgress(overridePositionMs: Long? = null) {
         val uri = _uiState.value.currentUri ?: return
+        if (StreamUrlValidator.isNetworkStream(uri)) return
         val controller = mediaController
         val position = overridePositionMs ?: controller?.currentPosition ?: _uiState.value.positionMs
         val duration = controller?.duration?.takeIf { it != C.TIME_UNSET && it > 0L } ?: _uiState.value.durationMs
@@ -863,11 +997,18 @@ class PlayerViewModel(
 
     private fun handlePlaybackError(error: PlaybackException) {
         val cause = error.cause
+        val isNetwork = StreamUrlValidator.isNetworkStream(_uiState.value.currentUri)
         val errorKind = when {
             cause is SecurityException -> VideoErrorKind.PERMISSION_REVOKED
             cause is FileNotFoundException -> VideoErrorKind.FILE_NOT_FOUND
             error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> VideoErrorKind.FILE_NOT_FOUND
             error.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION -> VideoErrorKind.PERMISSION_REVOKED
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED ||
+                (isNetwork && error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED) ->
+                VideoErrorKind.NETWORK_ERROR
             error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
                 error.errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED ||
                 error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
@@ -875,10 +1016,13 @@ class PlayerViewModel(
                 VideoErrorKind.UNSUPPORTED_CODEC
             error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ->
                 VideoErrorKind.UNSUPPORTED_CODEC
+            error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ||
+                error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED ->
+                if (isNetwork) VideoErrorKind.NETWORK_ERROR else VideoErrorKind.CORRUPT_FILE
             error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
-                error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ||
                 error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ->
                 VideoErrorKind.CORRUPT_FILE
+            isNetwork -> VideoErrorKind.NETWORK_ERROR
             else -> VideoErrorKind.UNKNOWN
         }
 
@@ -888,6 +1032,7 @@ class PlayerViewModel(
             VideoErrorKind.FILE_NOT_FOUND -> R.string.error_title_missing to R.string.error_msg_missing
             VideoErrorKind.PERMISSION_REVOKED -> R.string.error_title_permission to R.string.error_msg_permission
             VideoErrorKind.INVALID_SUBTITLE -> R.string.error_title_subtitle to R.string.error_msg_subtitle
+            VideoErrorKind.NETWORK_ERROR -> R.string.error_title_network to R.string.error_msg_network
             VideoErrorKind.UNKNOWN -> R.string.error_title_corrupt to R.string.error_msg_corrupt
         }
 
@@ -921,6 +1066,7 @@ class PlayerViewModel(
         private val appContext: Context,
         private val recentVideoRepository: RecentVideoRepository,
         private val settingsRepository: SettingsRepository,
+        private val streamRepository: StreamRepository? = null,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -928,6 +1074,7 @@ class PlayerViewModel(
                 appContext = appContext.applicationContext,
                 recentVideoRepository = recentVideoRepository,
                 settingsRepository = settingsRepository,
+                streamRepository = streamRepository,
             ) as T
         }
     }

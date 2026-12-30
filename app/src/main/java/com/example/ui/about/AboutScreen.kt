@@ -30,7 +30,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -62,8 +61,10 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.ui.theme.AmbientGlassBackdrop
 import com.example.ui.theme.BreathingLogoHalo
+import com.example.ui.theme.GlassBackdropHost
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GlassCircleSurface
+import com.example.ui.theme.GlassDialog
 import com.example.ui.theme.GlassMotion
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalReduceMotion
@@ -81,9 +82,10 @@ fun AboutScreen(
 
     LaunchedEffect(Unit) { revealed = true }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        AmbientGlassBackdrop(darkTheme = darkTheme)
-
+    GlassBackdropHost(
+        modifier = Modifier.fillMaxSize(),
+        background = { AmbientGlassBackdrop(darkTheme = darkTheme) },
+    ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
@@ -275,9 +277,9 @@ fun AboutScreen(
     }
 
     if (showLicenses) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { showLicenses = false },
-            containerColor = if (darkTheme) Color(0xEC1E2330) else Color(0xF5FFFFFF),
+            darkTheme = darkTheme,
             title = { Text(stringResource(R.string.about_licenses)) },
             text = {
                 Text(
@@ -290,7 +292,6 @@ fun AboutScreen(
                     Text(stringResource(R.string.action_close))
                 }
             },
-            shape = RoundedCornerShape(22.dp),
         )
     }
 }

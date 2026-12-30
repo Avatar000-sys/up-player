@@ -28,6 +28,7 @@ enum class VideoFilter {
 enum class VideoSortOption {
     RECENT,
     NAME,
+    DATE,
     DURATION,
     PROGRESS,
     MOST_PLAYED,
@@ -73,8 +74,12 @@ object VideoLibrarySorter {
             matchesQuery && matchesFilter
         }
         return when (sortOption) {
-            VideoSortOption.RECENT -> filtered.sortedByDescending { it.lastPlayedAt }
+            VideoSortOption.RECENT -> filtered.sortedWith(
+                compareByDescending<RecentVideoEntity> { it.lastPlayedAt }
+                    .thenByDescending { it.addedAt }
+            )
             VideoSortOption.NAME -> filtered.sortedBy { it.displayName.lowercase() }
+            VideoSortOption.DATE -> filtered.sortedByDescending { it.addedAt }
             VideoSortOption.DURATION -> filtered.sortedByDescending { it.durationMs }
             VideoSortOption.PROGRESS -> filtered.sortedWith(
                 compareByDescending<RecentVideoEntity> { it.progressFraction }
@@ -205,6 +210,15 @@ class WelcomeViewModel(
             val count = recentVideoRepository.clearWatched(recentVideos.value)
             if (count > 0) {
                 _feedback.emit(VideoFeedback.ClearedWatched(count))
+            }
+        }
+    }
+
+    fun importMultipleVideos(uris: List<android.net.Uri>, onComplete: (List<String>) -> Unit) {
+        viewModelScope.launch {
+            val added = recentVideoRepository.addMultipleVideos(uris)
+            if (added.isNotEmpty()) {
+                onComplete(added.map { it.uri })
             }
         }
     }

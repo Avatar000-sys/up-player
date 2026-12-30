@@ -39,6 +39,24 @@ interface RecentVideoDao {
     @Query("UPDATE recent_videos SET playCount = playCount + 1 WHERE uri = :uri")
     suspend fun incrementPlayCount(uri: String)
 
+    @Query("SELECT uri FROM recent_videos")
+    suspend fun getAllUris(): List<String>
+
+    @Query("SELECT * FROM recent_videos WHERE folderUri = :folderUri ORDER BY displayName COLLATE NOCASE ASC")
+    fun observeByFolder(folderUri: String): Flow<List<RecentVideoEntity>>
+
+    @Query("SELECT * FROM recent_videos WHERE folderUri = :folderUri")
+    suspend fun getByFolder(folderUri: String): List<RecentVideoEntity>
+
+    @Query("SELECT COUNT(*) FROM recent_videos WHERE folderUri = :folderUri")
+    suspend fun countByFolder(folderUri: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnoreAll(videos: List<RecentVideoEntity>)
+
+    @Query("DELETE FROM recent_videos WHERE folderUri = :folderUri")
+    suspend fun deleteByFolderUri(folderUri: String)
+
     @Query("DELETE FROM recent_videos WHERE uri = :uri")
     suspend fun deleteByUri(uri: String)
 

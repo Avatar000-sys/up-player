@@ -77,6 +77,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.theme.AmbientGlassBackdrop
+import com.example.ui.theme.GlassBackdropHost
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.GlassCircleSurface
 import com.example.ui.theme.GlassMotion
@@ -154,18 +155,19 @@ fun HelpScreen(
         HelpEntry(Icons.AutoMirrored.Outlined.QueueMusic, "Song Row Menu", "Tap the menu on any song to Play now, Play next, Add to queue, Favorite, Add to playlist, view Song info, or Remove."),
         HelpEntry(Icons.AutoMirrored.Outlined.QueueMusic, "Playlists", "Create custom offline playlists, filter by playlist pill, and save songs via the song menu."),
         HelpEntry(Icons.Outlined.GraphicEq, "Equalizer & Bass Boost", "Tune live frequency bands and Bass Boost with saved Flat, Bass, Vocal, Acoustic, or Electronic presets."),
-        HelpEntry(Icons.Outlined.AutoAwesome, "Player Themes", "Tap the theme pill on Now Playing or Settings to choose Artwork Glass, Vinyl Noir, Aurora, Sunset Velvet, Oceanic, Midnight Neon, or Pure Obsidian."),
+        HelpEntry(Icons.Outlined.AutoAwesome, "Now Playing Themes", "Preview and apply Classic, CD, Vinyl, Cassette, Visualizer (audio-reactive, no mic needed), or Minimal themes in Settings > Appearance or Now Playing."),
         HelpEntry(Icons.AutoMirrored.Outlined.Sort, "Sort Songs", "Order your library by Recent, Title, Artist, Duration, or Most Played."),
         HelpEntry(Icons.Outlined.Shuffle, "Shuffle & Repeat", "Toggle shuffle or cycle Repeat Off, All, and One from Now Playing."),
         HelpEntry(Icons.Outlined.Timer, "Sleep Timer", "Pause audio automatically after 15–60 minutes or at the end of the current song."),
-        HelpEntry(Icons.AutoMirrored.Outlined.QueueMusic, "Up Next Queue", "Jump to any queued song, reorder songs up or down, or remove items with the close button."),
-        HelpEntry(Icons.Outlined.Swipe, "Swipe Cover", "Swipe the album artwork left or right on Now Playing to skip next or previous."),
-        HelpEntry(Icons.Outlined.DarkMode, "Appearance Theme", "Switch the library and settings between System, Light, and Dark in Settings."),
+        HelpEntry(Icons.AutoMirrored.Outlined.QueueMusic, "Up Next Queue", "Tap to play, drag the handle to reorder, or swipe left to remove songs from the queue."),
+        HelpEntry(Icons.Outlined.Swipe, "Swipe Cover", "Swipe the artwork area left or right on Now Playing to skip next or previous."),
+        HelpEntry(Icons.Outlined.DarkMode, "Colors & AMOLED", "Switch between System, Light, Dark, and AMOLED Black with Blue, Purple, Green, Orange, Red, or Artwork accent colors."),
     )
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        AmbientGlassBackdrop(darkTheme = darkTheme)
-
+    GlassBackdropHost(
+        modifier = Modifier.fillMaxSize(),
+        background = { AmbientGlassBackdrop(darkTheme = darkTheme) },
+    ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,

@@ -25,18 +25,15 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Subtitles
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +52,9 @@ import com.example.data.VideoInfo
 import com.example.player.AbLoopState
 import com.example.player.SleepTimerOption
 import com.example.player.TimeFormatter
+import com.example.ui.theme.GlassButton
+import com.example.ui.theme.GlassDialog
+import com.example.ui.theme.GlassSheet
 import com.example.ui.theme.MarqueeAccent
 import com.example.ui.theme.MarqueeError
 import com.example.ui.theme.PlayerGlassPanel
@@ -72,19 +72,15 @@ fun TracksSheet(
     onLoadExternalSubtitle: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
+    GlassSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color(0xEB151923),
+        darkTheme = true,
         contentColor = PlayerOnControl,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -223,18 +219,14 @@ fun SpeedSheet(
     onSelectSpeed: (Float) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
+    GlassSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color(0xEB151923),
+        darkTheme = true,
         contentColor = PlayerOnControl,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -312,12 +304,9 @@ fun VideoInfoDialog(
     val sizeText = TimeFormatter.formatFileSize(info.sizeBytes) ?: unknown
     val durationText = if (info.durationMs > 0L) TimeFormatter.formatDuration(info.durationMs) else unknown
 
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xEC171B26),
-        titleContentColor = PlayerOnControl,
-        textContentColor = PlayerOnControl,
-        shape = RoundedCornerShape(22.dp),
+        darkTheme = true,
         title = { Text(stringResource(R.string.info_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -410,19 +399,19 @@ fun PlayerErrorOverlay(
                 Spacer(modifier = Modifier.height(24.dp))
 
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(
+                    GlassButton(
                         onClick = onOpenAnother,
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = MarqueeAccent),
+                        primary = true,
+                        darkTheme = true,
                         modifier = Modifier.testTag("error_open_another_button"),
                     ) {
-                        Icon(Icons.Outlined.FolderOpen, null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.size(8.dp))
-                        Text(stringResource(R.string.action_open_file))
+                        Icon(Icons.Outlined.FolderOpen, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Text(stringResource(R.string.action_open_file), color = Color.White)
                     }
-                    OutlinedButton(
+                    GlassButton(
                         onClick = onRetry,
-                        shape = CircleShape,
+                        darkTheme = true,
+                        blurEnabled = false,
                         modifier = Modifier.testTag("error_retry_button"),
                     ) {
                         Text(stringResource(R.string.action_retry), color = PlayerOnControl)
@@ -469,19 +458,15 @@ fun AbLoopSheet(
     onClear: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val notSet = stringResource(R.string.player_ab_not_set)
-    ModalBottomSheet(
+    GlassSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color(0xEB151923),
+        darkTheme = true,
         contentColor = PlayerOnControl,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -595,18 +580,14 @@ fun VideoSleepTimerSheet(
     onSelect: (SleepTimerOption) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
+    GlassSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color(0xEB151923),
+        darkTheme = true,
         contentColor = PlayerOnControl,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

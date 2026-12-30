@@ -22,20 +22,17 @@ import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +51,8 @@ import com.example.R
 import com.example.data.PlaylistEntity
 import com.example.player.EqualizerPreset
 import com.example.player.EqualizerUiState
+import com.example.ui.theme.GlassDialog
+import com.example.ui.theme.GlassSheet
 import com.example.ui.theme.MarqueeAccent
 import com.example.ui.theme.PlayerGlassPanel
 import com.example.ui.theme.PlayerOnControl
@@ -73,10 +72,9 @@ fun PlaylistNameDialog(
     var name by remember(initialName) { mutableStateOf(initialName) }
     val valid = name.trim().isNotEmpty()
 
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onDismiss,
-        containerColor = if (darkTheme) Color(0xEC1E2330) else Color(0xF5FFFFFF),
-        shape = RoundedCornerShape(22.dp),
+        darkTheme = darkTheme,
         title = { Text(title) },
         text = {
             OutlinedTextField(
@@ -114,10 +112,9 @@ fun DeletePlaylistDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onDismiss,
-        containerColor = if (darkTheme) Color(0xEC1E2330) else Color(0xF5FFFFFF),
-        shape = RoundedCornerShape(22.dp),
+        darkTheme = darkTheme,
         title = { Text(stringResource(R.string.music_playlist_delete_title)) },
         text = { Text(stringResource(R.string.music_playlist_delete_message, playlist.name)) },
         confirmButton = {
@@ -148,21 +145,17 @@ fun AddToPlaylistSheet(
     onCreateNew: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val contentColor = if (darkGlass) PlayerOnControl else MaterialTheme.colorScheme.onSurface
     val mutedColor = if (darkGlass) PlayerOnControlMuted else MaterialTheme.colorScheme.onSurfaceVariant
 
-    ModalBottomSheet(
+    GlassSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = if (darkGlass) Color(0xEB151923) else Color(0xF5FFFFFF),
+        darkTheme = darkGlass,
         contentColor = contentColor,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -274,18 +267,14 @@ fun EqualizerSheet(
     onBassBoostChanged: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
+    GlassSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color(0xEB151923),
+        darkTheme = true,
         contentColor = PlayerOnControl,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

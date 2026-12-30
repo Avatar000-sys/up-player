@@ -42,7 +42,12 @@ import com.example.ui.player.DoubleTapZone
 import com.example.ui.welcome.VideoFilter
 import com.example.ui.welcome.VideoLibrarySorter
 import com.example.ui.welcome.VideoLibraryStats
+import com.example.torrent.TorrentDownloadEntity
+import com.example.torrent.TorrentLinkParser
+import com.example.torrent.TorrentSource
+import com.example.torrent.TorrentStatus
 import com.example.ui.welcome.VideoSortOption
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -795,6 +800,117 @@ class MarqueeUnitTest {
         assertEquals(listOf("Aurora"), MusicAlbumGrouper.group(all, query = "beta").map { it.title })
         assertEquals(listOf("Midnight"), MusicAlbumGrouper.group(all, query = "song b").map { it.title })
         assertTrue(MusicAlbumGrouper.group(all, query = "nonexistent").isEmpty())
+    }
+
+    @Test
+    fun torrentLinkParser_supportsAllValidLinkTypesAndRejectsUnsafe() {
+        // 40-char hex magnet link with URL-encoded display name
+        val hexHash = "0123456789abcdef0123456789abcdef01234567"
+        val magnetHex = TorrentLinkParser.parse(
+            "magnet:?xt=urn:btih:${hexHash.uppercase()}&dn=Big+Buck+Bunny.mp4&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337"
+        ) as TorrentSource.Magnet
+        assertEquals(hexHash, magnetHex.infoHash)
+        assertEquals("Big Buck Bunny.mp4", magnetHex.displayName)
+        assertFalse(magnetHex.isV2)
+
+        // 32-char Base32 magnet link (all 'A' => 20 zero bytes)
+        val base32Zero = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        val magnetB32 = TorrentLinkParser.parse("magnet:?xt=urn:btih:$base32Zero") as TorrentSource.Magnet
+        assertEquals("0".repeat(40), magnetB32.infoHash)
+        assertFalse(magnetB32.isV2)
+
+        // BitTorrent v2 btmh magnet link
+        val v2Hash = "a".repeat(64)
+        val magnetV2 = TorrentLinkParser.parse("magnet:?xt=urn:btmh:1220$v2Hash&dn=V2+Sample") as TorrentSource.Magnet
+        assertEquals(v2Hash, magnetV2.infoHash)
+        assertEquals("V2 Sample", magnetV2.displayName)
+        assertTrue(magnetV2.isV2)
+
+        // Bare 40-char hex info-hash
+        val bareHex = TorrentLinkParser.parse("  $hexHash  ") as TorrentSource.Magnet
+        assertEquals(hexHash, bareHex.infoHash)
+        assertEquals("magnet:?xt=urn:btih:$hexHash", bareHex.uri)
+
+        // Bare 32-char Base32 info-hash
+        val bareB32 = TorrentLinkParser.parse(base32Zero) as TorrentSource.Magnet
+        assertEquals("0".repeat(40), bareB32.infoHash)
+
+        // Remote HTTP/HTTPS .torrent URLs
+        val remoteHttps = TorrentLinkParser.parse(
+            "https://example.org/files/Ubuntu%20ISO.torrent?token=123"
+        ) as TorrentSource.RemoteTorrentFile
+        assertEquals("https://example.org/files/Ubuntu%20ISO.torrent?token=123", remoteHttps.url)
+        assertEquals("Ubuntu ISO", remoteHttps.displayName)
+        assertTrue(TorrentLinkParser.isAllowedRemoteScheme(remoteHttps.url))
+        assertTrue(TorrentLinkParser.isAllowedRemoteScheme("http://example.org/a.torrent"))
+
+        // Rejected unsafe or malformed inputs
+        assertTrue(TorrentLinkParser.parse("") is TorrentSource.Invalid)
+        assertTrue(TorrentLinkParser.parse("   ") is TorrentSource.Invalid)
+        assertTrue(TorrentLinkParser.parse("javascript:alert(1)") is TorrentSource.Invalid)
+        assertTrue(TorrentLinkParser.parse("file:///sdcard/test.torrent") is TorrentSource.Invalid)
+        assertTrue(TorrentLinkParser.parse("content://downloads/1") is TorrentSource.Invalid)
+        assertTrue(TorrentLinkParser.parse("ftp://example.org/file.torrent") is TorrentSource.Invalid)
+        assertTrue(TorrentLinkParser.parse("magnet:?xt=urn:btih:tooshort") is TorrentSource.Invalid)
+        assertTrue(TorrentLinkParser.parse("magnet:?dn=NoHash") is TorrentSource.Invalid)
+        assertFalse(TorrentLinkParser.isAllowedRemoteScheme("file:///etc/passwd"))
+        assertFalse(TorrentLinkParser.isAllowedRemoteScheme("javascript:void(0)"))
+    }
+
+    @Test
+    fun torrentLinkParser_validatesPayloadFormattingAndPathSafety() {
+        val validPayload = "d8:announce15:http://a.b/ann4:infod4:name4:testee".toByteArray(Charsets.US_ASCII)
+        assertTrue(TorrentLinkParser.isValidTorrentPayload(validPayload))
+        assertFalse(TorrentLinkParser.isValidTorrentPayload("<html>not a torrent</html>".toByteArray()))
+        assertFalse(TorrentLinkParser.isValidTorrentPayload("short".toByteArray()))
+
+        assertEquals("0 B", TorrentLinkParser.formatBytes(0L))
+        assertEquals("512 B", TorrentLinkParser.formatBytes(512L))
+        assertEquals("2.0 KB", TorrentLinkParser.formatBytes(2048L))
+        assertEquals("1.5 MB", TorrentLinkParser.formatBytes((1.5 * 1024 * 1024).toLong()))
+        assertEquals("0 KB/s", TorrentLinkParser.formatSpeed(0L))
+        assertEquals("2.0 MB/s", TorrentLinkParser.formatSpeed(2L * 1024 * 1024))
+        assertEquals("--", TorrentLinkParser.formatEta(0L, 1024L))
+        assertEquals("--", TorrentLinkParser.formatEta(1024L, 0L))
+        assertEquals("1m 40s", TorrentLinkParser.formatEta(100_000L, 1_000L))
+        assertEquals("2h 0m", TorrentLinkParser.formatEta(7_200_000L, 1_000L))
+
+        assertEquals("My_Movie_2025", TorrentLinkParser.sanitizeFileName("My/Movie:2025"))
+        assertTrue(TorrentLinkParser.isRelativePathSafe("folder/video.mp4"))
+        assertFalse(TorrentLinkParser.isRelativePathSafe("../evil.mp4"))
+        assertFalse(TorrentLinkParser.isRelativePathSafe("folder/../../evil.mp4"))
+        assertFalse(TorrentLinkParser.isRelativePathSafe("/absolute/path.mp4"))
+
+        val baseDir = File(System.getProperty("java.io.tmpdir"), "pu_torrent_test_base")
+        val inside = File(baseDir, "sub/movie.mp4")
+        val outside = File(baseDir, "../escape/movie.mp4")
+        assertTrue(TorrentLinkParser.isPathWithinDirectory(baseDir, inside))
+        assertFalse(TorrentLinkParser.isPathWithinDirectory(baseDir, outside))
+    }
+
+    @Test
+    fun torrentStatusAndEntityHelpers_behaveAsExpected() {
+        assertTrue(TorrentStatus.QUEUED.isActive)
+        assertTrue(TorrentStatus.FETCHING_METADATA.isActive)
+        assertTrue(TorrentStatus.DOWNLOADING.isActive)
+        assertFalse(TorrentStatus.PAUSED.isActive)
+        assertFalse(TorrentStatus.COMPLETED.isActive)
+        assertFalse(TorrentStatus.ERROR.isActive)
+        assertTrue(TorrentStatus.COMPLETED.isTerminal)
+        assertTrue(TorrentStatus.ERROR.isTerminal)
+
+        val entity = TorrentDownloadEntity(
+            title = "Test",
+            sourceUri = "magnet:?xt=urn:btih:${"a".repeat(40)}",
+            sourceType = "MAGNET",
+            saveDirPath = "/tmp/test",
+            status = TorrentStatus.DOWNLOADING.name,
+            downloadedBytes = 300L,
+            totalBytes = 1000L,
+        )
+        assertEquals(TorrentStatus.DOWNLOADING, entity.parsedStatus)
+        assertEquals(700L, entity.remainingBytes)
+        assertEquals(0L, entity.copy(downloadedBytes = 1500L).remainingBytes)
     }
 }
 

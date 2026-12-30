@@ -8,6 +8,8 @@ import com.example.data.PlaylistRepository
 import com.example.data.RecentVideoRepository
 import com.example.data.StreamRepository
 import com.example.settings.SettingsRepository
+import com.example.torrent.TorrentDao
+import com.example.torrent.TorrentRepository
 
 class MarqueeApp : Application() {
     lateinit var container: AppContainer
@@ -43,6 +45,11 @@ class AppContainer(application: Application) {
     val streamRepository: StreamRepository = StreamRepository(
         context = application,
         dao = database.streamDao(),
+    )
+    val torrentDao: TorrentDao = database.torrentDao()
+    val torrentRepository: TorrentRepository = TorrentRepository(
+        context = application,
+        dao = torrentDao,
     )
     val settingsRepository: SettingsRepository = SettingsRepository(application)
 }

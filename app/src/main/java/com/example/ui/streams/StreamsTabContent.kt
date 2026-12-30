@@ -90,8 +90,19 @@ import com.example.ui.theme.GlassDialog
 import com.example.ui.theme.LocalGlassAccent
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.glassMenuContainerColor
+import android.net.Uri
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import com.example.torrent.TorrentRepository
+import com.example.ui.theme.LocalReduceMotion
 import kotlinx.coroutines.launch
 import java.util.Locale
+
+enum class StreamsSection {
+    LIVE,
+    TORRENTS,
+}
 
 private enum class StreamQuickFilter {
     ALL,
@@ -103,10 +114,17 @@ private enum class StreamQuickFilter {
 @Composable
 fun StreamsTabContent(
     streamRepository: StreamRepository,
+    torrentRepository: TorrentRepository,
     bottomInsetPadding: Dp,
     onImportM3uFile: () -> Unit,
+    onPickTorrentFile: () -> Unit,
     onPlayStreamQueue: (urls: List<String>, startIndex: Int, titlesByUri: Map<String, String>) -> Unit,
+    onPlayLocalVideo: (uri: String, title: String) -> Unit,
+    onPlayLocalAudio: (uri: Uri) -> Unit,
     onShowMessage: (String) -> Unit,
+    openTorrentsRequest: Int = 0,
+    incomingTorrentLink: String? = null,
+    onIncomingTorrentConsumed: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -117,6 +135,22 @@ fun StreamsTabContent(
 
     val playlists by streamRepository.playlists.collectAsStateWithLifecycle(initialValue = emptyList())
     val allStreams by streamRepository.streams.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    var activeSection by rememberSaveable { mutableStateOf(StreamsSection.LIVE) }
+    var lastHandledTorrentsRequest by rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(openTorrentsRequest, incomingTorrentLink) {
+        if (openTorrentsRequest > lastHandledTorrentsRequest || !incomingTorrentLink.isNullOrBlank()) {
+            lastHandledTorrentsRequest = openTorrentsRequest
+            activeSection = StreamsSection.TORRENTS
+        }
+    }
+
+    val torrentUiState = rememberTorrentUiController(
+        torrentRepository = torrentRepository,
+        incomingTorrentLink = incomingTorrentLink,
+        onIncomingTorrentConsumed = onIncomingTorrentConsumed,
+        onShowMessage = onShowMessage,
+    )
 
     var urlInput by rememberSaveable { mutableStateOf("") }
     var nameInput by rememberSaveable { mutableStateOf("") }
@@ -265,6 +299,28 @@ fun StreamsTabContent(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item(key = "streams_section_switcher") {
+                StreamsSectionSwitcher(
+                    selected = activeSection,
+                    darkTheme = darkTheme,
+                    accent = accent,
+                    onSelect = { activeSection = it },
+                )
+            }
+
+            if (activeSection == StreamsSection.TORRENTS) {
+                torrentSectionItems(
+                    uiState = torrentUiState,
+                    torrentRepository = torrentRepository,
+                    context = context,
+                    darkTheme = darkTheme,
+                    accent = accent,
+                    onPickTorrentFile = onPickTorrentFile,
+                    onPlayLocalVideo = onPlayLocalVideo,
+                    onPlayLocalAudio = onPlayLocalAudio,
+                    onShowMessage = onShowMessage,
+                )
+            } else {
             // VLC-style New Network Stream / IPTV Import Card
             item(key = "streams_input_card") {
                 GlassCard(
@@ -724,8 +780,17 @@ fun StreamsTabContent(
                     )
                 }
             }
+            }
         }
     }
+
+    TorrentDialogsHost(
+        uiState = torrentUiState,
+        darkTheme = darkTheme,
+        accent = accent,
+        onPlayLocalVideo = onPlayLocalVideo,
+        onPlayLocalAudio = onPlayLocalAudio,
+    )
 
     playlistToDelete?.let { target ->
         GlassDialog(
@@ -766,6 +831,85 @@ fun StreamsTabContent(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun StreamsSectionSwitcher(
+    selected: StreamsSection,
+    darkTheme: Boolean,
+    accent: Color,
+    onSelect: (StreamsSection) -> Unit,
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val animMs = if (reduceMotion) 0 else 180
+    val items = listOf(
+        StreamsSection.LIVE to R.string.streams_section_live,
+        StreamsSection.TORRENTS to R.string.streams_section_torrents,
+    )
+
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CircleShape,
+        darkTheme = darkTheme,
+        elevation = if (darkTheme) 0.dp else 4.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEach { (section, labelRes) ->
+                val isSelected = selected == section
+                val bgColor by animateColorAsState(
+                    targetValue = if (isSelected) {
+                        accent.copy(alpha = if (darkTheme) 0.34f else 0.22f)
+                    } else {
+                        Color.Transparent
+                    },
+                    animationSpec = tween(animMs),
+                    label = "streams_section_bg",
+                )
+                val borderColor by animateColorAsState(
+                    targetValue = if (isSelected) accent.copy(alpha = 0.65f) else Color.Transparent,
+                    animationSpec = tween(animMs),
+                    label = "streams_section_border",
+                )
+                val textColor by animateColorAsState(
+                    targetValue = if (isSelected) {
+                        if (darkTheme) Color.White else MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    animationSpec = tween(animMs),
+                    label = "streams_section_text",
+                )
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(CircleShape)
+                        .background(bgColor, CircleShape)
+                        .border(1.dp, borderColor, CircleShape)
+                        .clickable { onSelect(section) }
+                        .testTag("streams_section_${section.name.lowercase()}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(labelRes),
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        color = textColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
     }
 }
 

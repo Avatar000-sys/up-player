@@ -547,4 +547,46 @@
     <string name="cd_delete_playlist">Delete playlist %1$s</string>
     <string name="cd_stream_options">Stream options</string>
     <string name="cd_paste_url">Paste link from clipboard</string>
+
+    <!-- Torrent Downloader -->
+    <string name="streams_section_live">Live Streams</string>
+    <string name="streams_section_torrents">Torrents</string>
+    <string name="torrent_header_title">Torrent Downloader</string>
+    <string name="torrent_header_subtitle">Download first, then play offline. Supports magnet links (v1/v2), info-hashes, .torrent URLs &amp; files.</string>
+    <string name="torrent_url_placeholder">Paste magnet link, info-hash, or .torrent URL…</string>
+    <string name="torrent_download_button">Download</string>
+    <string name="torrent_pick_file_button">Open .torrent</string>
+    <string name="torrent_legal_note">Only download media you have permission to access. Downloads pause seeding automatically when complete to save battery and data.</string>
+    <string name="torrent_empty_title">No torrent downloads yet</string>
+    <string name="torrent_empty_subtitle">Paste a magnet link, info-hash, or .torrent URL above, or open a local .torrent file to download and play in P.U Player.</string>
+    <string name="torrent_status_queued">Queued</string>
+    <string name="torrent_status_metadata">Finding peers &amp; metadata…</string>
+    <string name="torrent_status_downloading">Downloading</string>
+    <string name="torrent_status_paused">Paused</string>
+    <string name="torrent_status_completed">Completed</string>
+    <string name="torrent_status_error">Error</string>
+    <string name="torrent_action_pause">Pause</string>
+    <string name="torrent_action_resume">Resume</string>
+    <string name="torrent_action_play">Play</string>
+    <string name="torrent_action_choose_file">Files (%1$d)</string>
+    <string name="torrent_action_remove">Remove</string>
+    <string name="torrent_started_toast">Added torrent to downloads</string>
+    <string name="torrent_exists_toast">This torrent is already in your downloads</string>
+    <string name="torrent_delete_title">Remove torrent?</string>
+    <string name="torrent_delete_message">Remove \"%1$s\" from your downloads list? You can also delete the downloaded files to free up storage.</string>
+    <string name="torrent_delete_keep_files">Keep Files</string>
+    <string name="torrent_delete_with_files">Delete Files</string>
+    <string name="torrent_files_dialog_title">Choose file to play</string>
+    <string name="torrent_no_playable_files">Download completed, but no supported video or audio files were found.</string>
+    <string name="torrent_notif_channel_name">Torrent downloads</string>
+    <string name="torrent_notif_channel_desc">Shows download progress and speed for active torrent downloads</string>
+    <string name="torrent_notif_title">Torrent download</string>
+    <string name="torrent_notif_preparing">Preparing download…</string>
+    <string name="torrent_notif_complete_title">Download complete</string>
+    <string name="torrent_removed_toast">Removed \"%1$s\"</string>
+    <string name="cd_torrent_pause">Pause torrent %1$s</string>
+    <string name="cd_torrent_resume">Resume torrent %1$s</string>
+    <string name="cd_torrent_remove">Remove torrent %1$s</string>
+    <string name="cd_torrent_play">Play %1$s</string>
+    <string name="cd_torrent_retry">Retry torrent %1$s</string>
 </resources>

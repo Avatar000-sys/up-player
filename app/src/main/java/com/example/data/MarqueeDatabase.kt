@@ -7,6 +7,9 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
+import com.example.torrent.TorrentDao
+import com.example.torrent.TorrentDownloadEntity
+
 @Database(
     entities = [
         RecentVideoEntity::class,
@@ -16,8 +19,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MediaFolderEntity::class,
         IptvPlaylistEntity::class,
         StreamItemEntity::class,
+        TorrentDownloadEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class MarqueeDatabase : RoomDatabase() {
@@ -26,6 +30,7 @@ abstract class MarqueeDatabase : RoomDatabase() {
     abstract fun playlistDao(): PlaylistDao
     abstract fun mediaFolderDao(): MediaFolderDao
     abstract fun streamDao(): StreamDao
+    abstract fun torrentDao(): TorrentDao
 
     companion object {
         private const val DB_NAME = "marquee.db"
@@ -170,6 +175,41 @@ abstract class MarqueeDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `torrent_downloads` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `sourceUri` TEXT NOT NULL,
+                        `sourceType` TEXT NOT NULL,
+                        `infoHash` TEXT,
+                        `saveDirPath` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `progress` REAL NOT NULL,
+                        `downloadedBytes` INTEGER NOT NULL,
+                        `totalBytes` INTEGER NOT NULL,
+                        `downloadSpeedBps` INTEGER NOT NULL,
+                        `uploadSpeedBps` INTEGER NOT NULL,
+                        `peers` INTEGER NOT NULL,
+                        `seeds` INTEGER NOT NULL,
+                        `mediaFilesJson` TEXT,
+                        `errorMessage` TEXT,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_torrent_downloads_infoHash` ON `torrent_downloads` (`infoHash`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_torrent_downloads_status` ON `torrent_downloads` (`status`)"
+                )
+            }
+        }
+
         fun create(context: Context): MarqueeDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
@@ -183,6 +223,7 @@ abstract class MarqueeDatabase : RoomDatabase() {
                     MIGRATION_4_5,
                     MIGRATION_5_6,
                     MIGRATION_6_7,
+                    MIGRATION_7_8,
                 )
                 .build()
         }

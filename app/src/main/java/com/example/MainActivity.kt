@@ -108,6 +108,8 @@ class MainActivity : ComponentActivity() {
     private var isInPipMode by mutableStateOf(false)
     private var incomingVideoUri by mutableStateOf<String?>(null)
     private var incomingAudioUri by mutableStateOf<Uri?>(null)
+    private var incomingMagnetUri by mutableStateOf<String?>(null)
+    private var openTorrentsCounter by mutableStateOf(0)
     private var isOnPlayerRoute by mutableStateOf(false)
 
     private val pipReceiver = object : BroadcastReceiver() {
@@ -234,6 +236,13 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Route incoming magnet: links or torrent notification taps to Streams > Torrents
+                LaunchedEffect(incomingMagnetUri, openTorrentsCounter) {
+                    if (!incomingMagnetUri.isNullOrBlank() || openTorrentsCounter > 0) {
+                        selectedTab = HomeTab.STREAMS
+                    }
+                }
+
                 val openVideoLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenMultipleDocuments(),
                 ) { uris: List<Uri> ->
@@ -308,6 +317,29 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                val openTorrentFileLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument(),
+                ) { uri: Uri? ->
+                    if (uri != null) {
+                        selectedTab = HomeTab.STREAMS
+                        openTorrentsCounter++
+                        lifecycleScope.launch {
+                            when (val result = appContainer.torrentRepository.addLocalTorrentFile(uri)) {
+                                is com.example.torrent.AddTorrentResult.Started -> {
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        if (result.alreadyExists) R.string.torrent_exists_toast else R.string.torrent_started_toast,
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                                is com.example.torrent.AddTorrentResult.Failed -> {
+                                    Toast.makeText(this@MainActivity, result.message, Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                    }
+                }
+
                 val openSubtitleLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenDocument(),
                 ) { uri: Uri? ->
@@ -347,6 +379,10 @@ class MainActivity : ComponentActivity() {
                             musicViewModel = musicViewModel,
                             folderRepository = appContainer.folderRepository,
                             streamRepository = appContainer.streamRepository,
+                            torrentRepository = appContainer.torrentRepository,
+                            openTorrentsRequest = openTorrentsCounter,
+                            incomingTorrentLink = incomingMagnetUri,
+                            onIncomingTorrentConsumed = { incomingMagnetUri = null },
                             onOpenVideoPicker = { openVideoLauncher.launch(arrayOf("video/*")) },
                             onAddFolder = { addFolderLauncher.launch(null) },
                             onScanDeviceStorage = onScanDeviceStorage,
@@ -357,6 +393,15 @@ class MainActivity : ComponentActivity() {
                                         "application/vnd.apple.mpegurl",
                                         "application/x-mpegurl",
                                         "text/plain",
+                                        "application/octet-stream",
+                                        "*/*",
+                                    )
+                                )
+                            },
+                            onPickTorrentFile = {
+                                openTorrentFileLauncher.launch(
+                                    arrayOf(
+                                        "application/x-bittorrent",
                                         "application/octet-stream",
                                         "*/*",
                                     )
@@ -388,6 +433,13 @@ class MainActivity : ComponentActivity() {
                                 if (target != null) {
                                     musicViewModel.clearVideoTakeover()
                                     navController.navigate(MarqueeRoute.Player(target)) {
+                                        launchSingleTop = true
+                                    }
+                                }
+                            },
+                            onPlayLocalTorrentAudio = { audioUri ->
+                                musicViewModel.openExternalAudioUri(audioUri) {
+                                    navController.navigate(MarqueeRoute.MusicPlayer) {
                                         launchSingleTop = true
                                     }
                                 }
@@ -550,8 +602,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_VIEW) return
+        if (intent == null) return
+        if (intent.getBooleanExtra(com.example.torrent.TorrentDownloadService.EXTRA_OPEN_TORRENTS_TAB, false)) {
+            openTorrentsCounter++
+        }
+        if (intent.action != Intent.ACTION_VIEW) return
         val data = intent.data ?: return
+        if (data.scheme.equals("magnet", ignoreCase = true)) {
+            incomingMagnetUri = data.toString()
+            openTorrentsCounter++
+            return
+        }
         val mime = intent.type?.lowercase() ?: contentResolver.getType(data)?.lowercase().orEmpty()
         if (mime.startsWith("audio/")) {
             incomingAudioUri = data

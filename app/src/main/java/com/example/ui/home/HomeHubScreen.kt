@@ -91,7 +91,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.FolderRepository
 import com.example.data.MusicTrackEntity
+import android.net.Uri
 import com.example.data.StreamRepository
+import com.example.torrent.TorrentRepository
 import com.example.player.MusicPlayerUiState
 import com.example.player.MusicPlayerViewModel
 import com.example.player.MusicQuickFilter
@@ -137,10 +139,15 @@ fun HomeHubScreen(
     musicViewModel: MusicPlayerViewModel,
     folderRepository: FolderRepository,
     streamRepository: StreamRepository,
+    torrentRepository: TorrentRepository,
+    openTorrentsRequest: Int = 0,
+    incomingTorrentLink: String? = null,
+    onIncomingTorrentConsumed: () -> Unit = {},
     onOpenVideoPicker: () -> Unit,
     onAddFolder: () -> Unit,
     onScanDeviceStorage: () -> Unit = {},
     onImportM3uFile: () -> Unit = {},
+    onPickTorrentFile: () -> Unit = {},
     onOpenRecentVideo: (String) -> Unit,
     onOpenVideoQueue: (uris: List<String>, startIndex: Int, shuffle: Boolean) -> Unit = { uris, idx, _ ->
         uris.getOrNull(idx)?.let(onOpenRecentVideo)
@@ -148,6 +155,7 @@ fun HomeHubScreen(
     onOpenStreamQueue: (urls: List<String>, startIndex: Int, titlesByUri: Map<String, String>) -> Unit = { urls, idx, _ ->
         urls.getOrNull(idx)?.let(onOpenRecentVideo)
     },
+    onPlayLocalTorrentAudio: (Uri) -> Unit = {},
     onAddMusicSongs: () -> Unit,
     onOpenMusicPlayer: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -432,6 +440,15 @@ fun HomeHubScreen(
                                             },
                                             modifier = Modifier.testTag("topbar_streams_import_m3u"),
                                         )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.torrent_pick_file_button)) },
+                                            leadingIcon = { Icon(Icons.Outlined.FolderOpen, null) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                onPickTorrentFile()
+                                            },
+                                            modifier = Modifier.testTag("topbar_streams_pick_torrent"),
+                                        )
                                     }
                                 }
                                 HorizontalDivider(
@@ -555,9 +572,18 @@ fun HomeHubScreen(
                         )
                         HomeTab.STREAMS -> StreamsTabContent(
                             streamRepository = streamRepository,
+                            torrentRepository = torrentRepository,
                             bottomInsetPadding = bottomContentPadding,
                             onImportM3uFile = onImportM3uFile,
+                            onPickTorrentFile = onPickTorrentFile,
                             onPlayStreamQueue = onOpenStreamQueue,
+                            onPlayLocalVideo = { uri, title ->
+                                onOpenStreamQueue(listOf(uri), 0, mapOf(uri to title))
+                            },
+                            onPlayLocalAudio = onPlayLocalTorrentAudio,
+                            openTorrentsRequest = openTorrentsRequest,
+                            incomingTorrentLink = incomingTorrentLink,
+                            onIncomingTorrentConsumed = onIncomingTorrentConsumed,
                             onShowMessage = { msg ->
                                 snackbarScope.launch { snackbarHostState.showSnackbar(msg) }
                             },

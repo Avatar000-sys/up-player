@@ -1,5 +1,5 @@
 {
-  "name": "P.U Player",
+  "name": "PU Player",
   "description": "A clean, offline Android video player with gesture controls, subtitles, PiP, and background audio.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

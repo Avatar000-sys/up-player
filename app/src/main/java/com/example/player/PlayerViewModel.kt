@@ -361,6 +361,7 @@ class PlayerViewModel(
                 } else {
                     Player.REPEAT_MODE_OFF
                 }
+                resetVideoQualityToAuto(controller)
                 controller.setMediaItem(mediaItem, 0L)
                 controller.prepare()
                 controller.playWhenReady = true
@@ -451,6 +452,7 @@ class PlayerViewModel(
             } else {
                 Player.REPEAT_MODE_OFF
             }
+            resetVideoQualityToAuto(controller)
             controller.setMediaItem(mediaItem, startPositionMs)
             controller.prepare()
             controller.playWhenReady = true
@@ -680,6 +682,40 @@ class PlayerViewModel(
         _uiState.update { it.copy(sleepTimerOption = SleepTimerOption.OFF, sleepRemainingSeconds = null) }
     }
 
+    private fun resetVideoQualityToAuto(controller: MediaController) {
+        val params = controller.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            .clearVideoSizeConstraints()
+            .setMinVideoSize(0, 0)
+            .setMinVideoBitrate(0)
+            .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+            .setMaxVideoBitrate(Int.MAX_VALUE)
+            .setMaxVideoFrameRate(Int.MAX_VALUE)
+            .build()
+        controller.trackSelectionParameters = params
+    }
+
+    fun selectVideoQuality(option: TrackOption?) {
+        val controller = mediaController ?: return
+        val builder = controller.trackSelectionParameters.buildUpon()
+            .clearVideoSizeConstraints()
+            .setMinVideoSize(0, 0)
+            .setMinVideoBitrate(0)
+            .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+            .setMaxVideoBitrate(Int.MAX_VALUE)
+            .setMaxVideoFrameRate(Int.MAX_VALUE)
+        if (option == null) {
+            builder.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            _uiState.update { it.copy(isVideoQualityAuto = true) }
+        } else {
+            val group = controller.currentTracks.groups.getOrNull(option.groupIndex) ?: return
+            builder.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, option.trackIndex))
+            _uiState.update { it.copy(isVideoQualityAuto = false) }
+        }
+        controller.trackSelectionParameters = builder.build()
+        updateTracksFromController(controller.currentTracks)
+    }
+
     fun selectAudioTrack(option: TrackOption) {
         val controller = mediaController ?: return
         val group = controller.currentTracks.groups.getOrNull(option.groupIndex) ?: return
@@ -837,12 +873,70 @@ class PlayerViewModel(
     }
 
     private fun updateTracksFromController(tracks: Tracks) {
+        data class VideoTrackCandidate(
+            val option: TrackOption,
+            val pixels: Long,
+            val bitrate: Int,
+            val frameRate: Float,
+            val dedupeKey: String,
+        )
+
+        val videoCandidates = mutableListOf<VideoTrackCandidate>()
+        var activeVideoLabel: String? = null
         val audioList = mutableListOf<TrackOption>()
         val subtitleList = mutableListOf<TrackOption>()
         var anySubtitleSelected = false
 
+        val videoOverrides = mediaController?.trackSelectionParameters?.overrides
+            ?.filterKeys { it.type == C.TRACK_TYPE_VIDEO }
+            .orEmpty()
+        val isAutoVideo = videoOverrides.isEmpty()
+
         tracks.groups.forEachIndexed { groupIndex, group ->
             when (group.type) {
+                C.TRACK_TYPE_VIDEO -> {
+                    val overrideForGroup = videoOverrides[group.mediaTrackGroup]
+                    for (trackIndex in 0 until group.length) {
+                        val format = group.getTrackFormat(trackIndex)
+                        val isTrackPlaying = group.isTrackSelected(trackIndex)
+                        val isOverridden = overrideForGroup?.trackIndices?.contains(trackIndex) == true
+                        val codec = friendlyCodec(format.codecs, format.sampleMimeType)
+                        val label = VideoQualityFormatter.buildLabel(
+                            width = format.width,
+                            height = format.height,
+                            frameRate = format.frameRate,
+                            bitrateBps = format.bitrate,
+                            codec = codec,
+                        )
+                        if (isTrackPlaying) {
+                            activeVideoLabel = VideoQualityFormatter.formatResolution(format.width, format.height)
+                        }
+                        val fpsKey = if (format.frameRate.isFinite() && format.frameRate >= 48f) {
+                            (format.frameRate / 10f).toInt()
+                        } else {
+                            0
+                        }
+                        val bitrateKey = if (format.bitrate > 0) format.bitrate / 250_000 else 0
+                        val dedupeKey = "${format.width}x${format.height}_${fpsKey}_${bitrateKey}_${codec.orEmpty()}"
+                        val pixels = format.width.coerceAtLeast(0).toLong() * format.height.coerceAtLeast(0).toLong()
+                        videoCandidates.add(
+                            VideoTrackCandidate(
+                                option = TrackOption(
+                                    id = "v_${groupIndex}_$trackIndex",
+                                    groupIndex = groupIndex,
+                                    trackIndex = trackIndex,
+                                    label = label,
+                                    language = null,
+                                    isSelected = if (isAutoVideo) false else isOverridden,
+                                ),
+                                pixels = pixels,
+                                bitrate = format.bitrate.coerceAtLeast(0),
+                                frameRate = format.frameRate.takeIf { it.isFinite() } ?: 0f,
+                                dedupeKey = dedupeKey,
+                            )
+                        )
+                    }
+                }
                 C.TRACK_TYPE_AUDIO -> {
                     for (trackIndex in 0 until group.length) {
                         val format = group.getTrackFormat(trackIndex)
@@ -899,12 +993,25 @@ class PlayerViewModel(
             }
         }
 
+        val sortedVideoTracks = videoCandidates
+            .sortedWith(
+                compareByDescending<VideoTrackCandidate> { it.pixels }
+                    .thenByDescending { it.bitrate }
+                    .thenByDescending { it.frameRate }
+                    .thenByDescending { it.option.isSelected }
+            )
+            .distinctBy { it.dedupeKey }
+            .map { it.option }
+
         val controllerDisabledText = mediaController?.trackSelectionParameters
             ?.disabledTrackTypes
             ?.contains(C.TRACK_TYPE_TEXT) == true
 
         _uiState.update {
             it.copy(
+                videoTracks = sortedVideoTracks,
+                isVideoQualityAuto = isAutoVideo,
+                activeVideoQualityLabel = activeVideoLabel,
                 audioTracks = audioList,
                 subtitleTracks = subtitleList,
                 subtitlesDisabled = controllerDisabledText || !anySubtitleSelected,

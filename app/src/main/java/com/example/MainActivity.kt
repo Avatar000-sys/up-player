@@ -163,6 +163,7 @@ class MainActivity : ComponentActivity() {
                 var selectedTab by rememberSaveable { mutableStateOf(HomeTab.VIDEO) }
                 var showFirstScanDialog by rememberSaveable { mutableStateOf(false) }
                 var firstScanChecked by rememberSaveable { mutableStateOf(false) }
+                var defaultPlaylistChecked by rememberSaveable { mutableStateOf(false) }
 
                 val devicePermissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestMultiplePermissions(),
@@ -208,6 +209,25 @@ class MainActivity : ComponentActivity() {
                                 )
                             } else {
                                 showFirstScanDialog = true
+                            }
+                        }
+                    }
+                    if (!defaultPlaylistChecked) {
+                        defaultPlaylistChecked = true
+                        if (!settings.defaultTeluguPlaylistSeeded) {
+                            lifecycleScope.launch {
+                                val defaultUrl = com.example.data.StreamRepository.DEFAULT_TELUGU_PLAYLIST_URL
+                                if (appContainer.streamRepository.hasPlaylistBySourceUri(defaultUrl)) {
+                                    settingsViewModel.setDefaultTeluguPlaylistSeeded(true)
+                                } else {
+                                    val result = appContainer.streamRepository.importRemotePlaylist(
+                                        rawUrl = defaultUrl,
+                                        customName = com.example.data.StreamRepository.DEFAULT_TELUGU_PLAYLIST_NAME,
+                                    )
+                                    if (result is com.example.data.PlaylistImportResult.Imported) {
+                                        settingsViewModel.setDefaultTeluguPlaylistSeeded(true)
+                                    }
+                                }
                             }
                         }
                     }

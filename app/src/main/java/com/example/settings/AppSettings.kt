@@ -112,6 +112,7 @@ data class AppSettings(
     val eqPreset: String = "FLAT",
     val eqBassBoost: Int = 0,
     val initialDeviceScanDone: Boolean = false,
+    val defaultTeluguPlaylistSeeded: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_SKIP_SECONDS = 10

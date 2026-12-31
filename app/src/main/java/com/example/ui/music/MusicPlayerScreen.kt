@@ -1,7 +1,10 @@
 package com.example.ui.music
 
+import android.content.Context
 import android.graphics.BitmapFactory
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -13,6 +16,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -25,17 +30,19 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -85,8 +92,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -103,6 +112,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -118,7 +128,10 @@ import com.example.player.MusicRepeatMode
 import com.example.player.SleepTimerOption
 import com.example.player.TimeFormatter
 import com.example.settings.MusicPlayerTheme
+import com.example.ui.player.ImmersiveSystemBarsEffect
 import com.example.ui.player.SpeedSheet
+import com.example.ui.player.detectEdgeBarReveal
+import kotlinx.coroutines.delay
 import com.example.ui.theme.GlassBackdropHost
 import com.example.ui.theme.GlassCircleSurface
 import com.example.ui.theme.GlassDialog
@@ -139,7 +152,7 @@ import com.example.ui.theme.rememberArtworkBackdrop
 import com.example.ui.theme.rememberCachedBitmap
 import java.io.File
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MusicPlayerScreen(
     viewModel: MusicPlayerViewModel,
@@ -147,13 +160,25 @@ fun MusicPlayerScreen(
     onAddSongs: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val equalizerState by viewModel.equalizerState.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val playlistMemberships by viewModel.playlistMemberships.collectAsStateWithLifecycle()
     val playerTheme by viewModel.musicPlayerTheme.collectAsStateWithLifecycle()
+    val controlsAutoHideSec by viewModel.controlsAutoHideSec.collectAsStateWithLifecycle()
     val reduceMotion = LocalReduceMotion.current
     val morphMs = if (reduceMotion) 0 else 180
+    val chromeFadeMs = if (reduceMotion) 0 else 220
+
+    val isTalkBackActive = remember(context) {
+        val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+        am?.isTouchExplorationEnabled == true
+    }
+
+    var controlsVisible by remember { mutableStateOf(true) }
+    var interactionTick by remember { mutableIntStateOf(0) }
+    var isDraggingSeek by remember { mutableStateOf(false) }
 
     var menuExpanded by remember { mutableStateOf(false) }
     var showSpeedSheet by remember { mutableStateOf(false) }
@@ -165,6 +190,59 @@ fun MusicPlayerScreen(
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var showInfoDialog by remember { mutableStateOf(false) }
     var artDragOffsetX by remember { mutableFloatStateOf(0f) }
+
+    val anyOverlayOpen = menuExpanded ||
+        showSpeedSheet ||
+        showSleepSheet ||
+        showQueueSheet ||
+        showEqSheet ||
+        showThemeSheet ||
+        showPlaylistSheet ||
+        showCreatePlaylist ||
+        showInfoDialog
+
+    // Always reveal controls when paused, TalkBack active, or any overlay/sheet is open
+    LaunchedEffect(state.isPlaying, anyOverlayOpen, isTalkBackActive) {
+        if (!state.isPlaying || anyOverlayOpen || isTalkBackActive) {
+            controlsVisible = true
+        }
+    }
+
+    // Auto-hide controls & system bars after idle playback delay
+    LaunchedEffect(
+        controlsVisible,
+        state.isPlaying,
+        isDraggingSeek,
+        anyOverlayOpen,
+        interactionTick,
+        isTalkBackActive,
+        controlsAutoHideSec,
+    ) {
+        if (
+            controlsVisible &&
+            state.isPlaying &&
+            !isDraggingSeek &&
+            !anyOverlayOpen &&
+            !isTalkBackActive
+        ) {
+            delay(controlsAutoHideSec.coerceAtLeast(2) * 1_000L)
+            controlsVisible = false
+        }
+    }
+
+    // Sync mobile navigation buttons & status bar with music player controls visibility
+    ImmersiveSystemBarsEffect(
+        hideBars = !controlsVisible,
+        onSystemBarsRevealed = {
+            controlsVisible = true
+            interactionTick++
+        },
+    )
+
+    val revealControls: () -> Unit = {
+        controlsVisible = true
+        interactionTick++
+    }
 
     val track = state.currentTrack
     val artBitmap = rememberCachedBitmap(track?.albumArtPath, maxDimPx = 512)
@@ -186,12 +264,29 @@ fun MusicPlayerScreen(
         0f
     }
 
+    // Stable system bar insets so the album art / visualizer stage never jumps when bars hide/show
+    val stableTopPadding = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
+    val stableBottomPadding = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
+
     CompositionLocalProvider(
         LocalGlassAccent provides accentColor,
         LocalGlassSecondary provides secondaryColor,
     ) {
     GlassBackdropHost(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .detectEdgeBarReveal(
+                active = !controlsVisible,
+                onReveal = revealControls,
+            )
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = {
+                        controlsVisible = !controlsVisible
+                        interactionTick++
+                    },
+                )
+            },
         background = {
             // Full-screen themed frosted glass backdrop
             MusicThemeBackdrop(
@@ -204,17 +299,24 @@ fun MusicPlayerScreen(
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
-            contentWindowInsets = WindowInsets.statusBars,
-        ) { innerPadding ->
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        ) { _ ->
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
-                    .navigationBarsPadding()
+                    .padding(
+                        top = stableTopPadding,
+                        bottom = stableBottomPadding,
+                    )
                     .padding(horizontal = 20.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // Top glass bar
+                // Top glass bar (auto-hides smoothly with system bars)
+                AnimatedVisibility(
+                    visible = controlsVisible,
+                    enter = fadeIn(tween(chromeFadeMs)) + slideInVertically(tween(chromeFadeMs)) { -it / 2 },
+                    exit = fadeOut(tween(chromeFadeMs)) + slideOutVertically(tween(chromeFadeMs)) { -it / 2 },
+                ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -350,6 +452,7 @@ fun MusicPlayerScreen(
                         }
                     }
                 }
+                }
 
                 Spacer(modifier = Modifier.weight(0.5f))
 
@@ -400,11 +503,17 @@ fun MusicPlayerScreen(
                 }
                 if (track != null) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(R.string.music_swipe_hint),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = PlayerOnControlMuted.copy(alpha = 0.52f),
-                    )
+                    AnimatedVisibility(
+                        visible = controlsVisible,
+                        enter = fadeIn(tween(chromeFadeMs)),
+                        exit = fadeOut(tween(chromeFadeMs)),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.music_swipe_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = PlayerOnControlMuted.copy(alpha = 0.52f),
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.weight(0.5f))
@@ -484,7 +593,12 @@ fun MusicPlayerScreen(
 
                 Spacer(modifier = Modifier.height(22.dp))
 
-                // Smoked glass audio controls dock
+                // Smoked glass audio controls dock (auto-hides smoothly with system bars)
+                AnimatedVisibility(
+                    visible = controlsVisible,
+                    enter = fadeIn(tween(chromeFadeMs)) + slideInVertically(tween(chromeFadeMs)) { it / 2 },
+                    exit = fadeOut(tween(chromeFadeMs)) + slideOutVertically(tween(chromeFadeMs)) { it / 2 },
+                ) {
                 PlayerGlassPanel(
                     modifier = Modifier
                         .widthIn(max = 480.dp)
@@ -505,7 +619,14 @@ fun MusicPlayerScreen(
                                 enabled = state.durationMs > 0L,
                                 accentColor = accentColor,
                                 secondaryColor = secondaryColor,
-                                onSeekTo = viewModel::seekTo,
+                                onDragStateChange = { dragging ->
+                                    isDraggingSeek = dragging
+                                    interactionTick++
+                                },
+                                onSeekTo = { pos ->
+                                    viewModel.seekTo(pos)
+                                    interactionTick++
+                                },
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -527,6 +648,7 @@ fun MusicPlayerScreen(
                                     color = PlayerOnControlMuted,
                                     modifier = Modifier.clickable(enabled = state.durationMs > 0L) {
                                         viewModel.toggleRemainingTime()
+                                        interactionTick++
                                     },
                                 )
                             }
@@ -539,7 +661,10 @@ fun MusicPlayerScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             IconButton(
-                                onClick = viewModel::toggleShuffle,
+                                onClick = {
+                                    viewModel.toggleShuffle()
+                                    interactionTick++
+                                },
                                 modifier = Modifier.testTag("music_shuffle_button"),
                             ) {
                                 Icon(
@@ -552,7 +677,10 @@ fun MusicPlayerScreen(
                             }
 
                             GlassCircleSurface(
-                                onClick = viewModel::skipPrevious,
+                                onClick = {
+                                    viewModel.skipPrevious()
+                                    interactionTick++
+                                },
                                 darkGlass = true,
                                 modifier = Modifier
                                     .size(52.dp)
@@ -567,7 +695,10 @@ fun MusicPlayerScreen(
                             }
 
                             GlassCircleSurface(
-                                onClick = viewModel::togglePlayPause,
+                                onClick = {
+                                    viewModel.togglePlayPause()
+                                    interactionTick++
+                                },
                                 active = true,
                                 modifier = Modifier
                                     .size(72.dp)
@@ -593,7 +724,10 @@ fun MusicPlayerScreen(
                             }
 
                             GlassCircleSurface(
-                                onClick = viewModel::skipNext,
+                                onClick = {
+                                    viewModel.skipNext()
+                                    interactionTick++
+                                },
                                 darkGlass = true,
                                 modifier = Modifier
                                     .size(52.dp)
@@ -608,7 +742,10 @@ fun MusicPlayerScreen(
                             }
 
                             IconButton(
-                                onClick = viewModel::cycleRepeatMode,
+                                onClick = {
+                                    viewModel.cycleRepeatMode()
+                                    interactionTick++
+                                },
                                 modifier = Modifier.testTag("music_repeat_button"),
                             ) {
                                 Icon(
@@ -630,7 +767,10 @@ fun MusicPlayerScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             IconButton(
-                                onClick = { track?.let(viewModel::toggleFavorite) },
+                                onClick = {
+                                    track?.let(viewModel::toggleFavorite)
+                                    interactionTick++
+                                },
                                 enabled = track != null,
                                 modifier = Modifier.testTag("music_player_favorite_button"),
                             ) {
@@ -696,7 +836,10 @@ fun MusicPlayerScreen(
                             }
 
                             IconButton(
-                                onClick = viewModel::toggleMute,
+                                onClick = {
+                                    viewModel.toggleMute()
+                                    interactionTick++
+                                },
                                 modifier = Modifier.testTag("music_mute_button"),
                             ) {
                                 Icon(
@@ -713,6 +856,7 @@ fun MusicPlayerScreen(
                             }
                         }
                     }
+                }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -824,6 +968,7 @@ private fun MusicSeekBar(
     enabled: Boolean,
     accentColor: Color,
     secondaryColor: Color,
+    onDragStateChange: (Boolean) -> Unit = {},
     onSeekTo: (Long) -> Unit,
 ) {
     var widthPx by remember { mutableFloatStateOf(1f) }
@@ -861,13 +1006,18 @@ private fun MusicSeekBar(
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
                         isDragging = true
+                        onDragStateChange(true)
                         dragFraction = (offset.x / widthPx).coerceIn(0f, 1f)
                     },
                     onDragEnd = {
                         onSeekTo((dragFraction * durationMs).toLong())
                         isDragging = false
+                        onDragStateChange(false)
                     },
-                    onDragCancel = { isDragging = false },
+                    onDragCancel = {
+                        isDragging = false
+                        onDragStateChange(false)
+                    },
                     onHorizontalDrag = { change, _ ->
                         change.consume()
                         dragFraction = (change.position.x / widthPx).coerceIn(0f, 1f)

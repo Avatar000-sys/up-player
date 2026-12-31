@@ -122,7 +122,7 @@ fun HelpScreen(
         HelpEntry(Icons.AutoMirrored.Outlined.Sort, "Filter & Sort Videos", "Filter recent videos by All, Favorites, Watch Later, In Progress, or Watched, and sort by Recent, Name, Duration, Progress, or Most Played."),
         HelpEntry(Icons.Outlined.FavoriteBorder, "Video Menus & Favorites", "Use the heart or row menu on any video to Favorite, Watch Later, Play from start, Mark watched, view Details, or Remove."),
         HelpEntry(Icons.Outlined.Timer, "Controls Auto-Hide", "Choose how long player controls stay visible during playback (2s, 3s, 5s, or 8s) in Settings."),
-        HelpEntry(Icons.Outlined.PhotoCamera, "Screenshot", "Saves the current video frame to Pictures/P.U Player without controls."),
+        HelpEntry(Icons.Outlined.PhotoCamera, "Screenshot", "Saves the current video frame to Pictures/PU Player without controls."),
         HelpEntry(Icons.Outlined.Info, "Video Info", "Displays file name, size, duration, resolution, and codec details."),
     )
 

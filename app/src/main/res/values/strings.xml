@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">P.U Player</string>
+    <string name="app_name">PU Player</string>
 
     <!-- Common -->
     <string name="cd_back">Back</string>
@@ -20,7 +20,7 @@
     <string name="welcome_recent_title">Recent</string>
     <string name="welcome_remove_recent_title">Remove from Recent?</string>
     <string name="welcome_remove_recent_message">Remove \"%1$s\" from your recent videos? The original file on your device will not be deleted.</string>
-    <string name="cd_app_logo">P.U Player logo</string>
+    <string name="cd_app_logo">PU Player logo</string>
     <string name="cd_video_thumbnail">Thumbnail for %1$s</string>
     <string name="welcome_finished_badge">Watched</string>
     <string name="welcome_unknown_duration">Unknown length</string>
@@ -66,7 +66,11 @@
     <string name="player_muted">Muted</string>
 
     <!-- Tracks & Subtitles -->
-    <string name="tracks_title">Subtitles &amp; Audio</string>
+    <string name="tracks_title">Quality, Subtitles &amp; Audio</string>
+    <string name="tracks_video_section">Video Quality</string>
+    <string name="tracks_video_auto">Auto (All resolutions)</string>
+    <string name="tracks_video_auto_current">Auto · %1$s</string>
+    <string name="tracks_video_single">Single resolution available for this video</string>
     <string name="tracks_audio_section">Audio Track</string>
     <string name="tracks_subtitle_section">Subtitles</string>
     <string name="tracks_subtitles_off">Subtitles off</string>
@@ -81,7 +85,7 @@
     <string name="speed_title">Playback Speed</string>
 
     <!-- Screenshot -->
-    <string name="screenshot_saved">Screenshot saved to Pictures/P.U Player</string>
+    <string name="screenshot_saved">Screenshot saved to Pictures/PU Player</string>
     <string name="screenshot_failed">Could not capture screenshot. Try again while the video is visible.</string>
     <string name="screenshot_permission_denied">Storage permission is required to save screenshots on Android 9 and below.</string>
 
@@ -106,7 +110,7 @@
     <string name="settings_skip_title">Skip duration</string>
     <string name="settings_skip_subtitle">%1$d seconds per skip or double-tap</string>
     <string name="settings_background_audio_title">Background audio</string>
-    <string name="settings_background_audio_subtitle">Keep playing audio when leaving P.U Player</string>
+    <string name="settings_background_audio_subtitle">Keep playing audio when leaving PU Player</string>
     <string name="settings_auto_rotate_title">Auto-rotate video</string>
     <string name="settings_auto_rotate_subtitle">Rotate the video automatically to match your device position</string>
     <string name="settings_section_controls">Controls</string>
@@ -122,7 +126,7 @@
     <string name="settings_clear_history_title">Clear recent history</string>
     <string name="settings_clear_history_subtitle">Remove all items and saved resume positions</string>
     <string name="settings_clear_history_dialog_title">Clear recent history?</string>
-    <string name="settings_clear_history_dialog_message">This removes all recent videos and saved playback positions from P.U Player. Your video files will remain untouched.</string>
+    <string name="settings_clear_history_dialog_message">This removes all recent videos and saved playback positions from PU Player. Your video files will remain untouched.</string>
     <string name="settings_history_cleared">Recent history cleared</string>
     <string name="settings_notification_rationale">Allow notifications so playback controls stay visible during background audio.</string>
 
@@ -138,7 +142,7 @@
     <string name="about_inspired">Inspired by GNOME Showtime</string>
     <string name="about_description">A simple, private video and music player with local library playback plus direct online stream and IPTV playlist support, zero clutter, and no ads.</string>
     <string name="about_licenses">Open Source Licenses</string>
-    <string name="about_licenses_body">P.U Player uses open-source libraries licensed under the Apache License 2.0:\n\n• AndroidX Media3 (ExoPlayer &amp; MediaSession) — Apache 2.0\n• Jetpack Compose &amp; Material 3 — Apache 2.0\n• AndroidX Room &amp; DataStore — Apache 2.0\n• AndroidX Navigation Compose — Apache 2.0\n• Kotlin Coroutines &amp; Serialization — Apache 2.0\n\nNo third-party analytics, ad SDKs, or networking libraries are included.</string>
+    <string name="about_licenses_body">PU Player uses open-source libraries licensed under the Apache License 2.0:\n\n• AndroidX Media3 (ExoPlayer &amp; MediaSession) — Apache 2.0\n• Jetpack Compose &amp; Material 3 — Apache 2.0\n• AndroidX Room &amp; DataStore — Apache 2.0\n• AndroidX Navigation Compose — Apache 2.0\n• Kotlin Coroutines &amp; Serialization — Apache 2.0\n\nNo third-party analytics, ad SDKs, or networking libraries are included.</string>
 
     <!-- Errors -->
     <string name="error_title_unsupported">Unsupported format</string>
@@ -148,7 +152,7 @@
     <string name="error_title_missing">File not found</string>
     <string name="error_msg_missing">This video was moved or deleted from your device.</string>
     <string name="error_title_permission">Access revoked</string>
-    <string name="error_msg_permission">P.U Player no longer has permission to read this file. Open it again with the file picker to restore access.</string>
+    <string name="error_msg_permission">PU Player no longer has permission to read this file. Open it again with the file picker to restore access.</string>
     <string name="error_title_subtitle">Invalid subtitle file</string>
     <string name="error_msg_subtitle">The selected file is not a valid SRT or VTT subtitle file. Please choose a readable .srt or .vtt file.</string>
     <string name="error_remove_broken_prompt">Would you also like to remove this item from your Recent list?</string>
@@ -231,7 +235,7 @@
     <string name="settings_clear_music_title">Clear music library</string>
     <string name="settings_clear_music_subtitle">Remove all songs, favorites, and play counts</string>
     <string name="settings_clear_music_dialog_title">Clear music library?</string>
-    <string name="settings_clear_music_dialog_message">This removes all saved audio entries and favorites from P.U Player. Your original song files stay safe on your device.</string>
+    <string name="settings_clear_music_dialog_message">This removes all saved audio entries and favorites from PU Player. Your original song files stay safe on your device.</string>
     <string name="settings_music_cleared">Music library cleared</string>
     <string name="settings_reset_title">Reset preferences</string>
     <string name="settings_reset_subtitle">Restore default playback, gesture, and subtitle settings</string>
@@ -440,7 +444,7 @@
     <string name="settings_folders_add">Add Folder</string>
     <string name="settings_folders_rescan">Rescan</string>
     <string name="settings_folders_remove_title">Remove folder?</string>
-    <string name="settings_folders_remove_message">Remove \"%1$s\" and its %2$d entries from P.U Player? Files on your phone will NOT be deleted.</string>
+    <string name="settings_folders_remove_message">Remove \"%1$s\" and its %2$d entries from PU Player? Files on your phone will NOT be deleted.</string>
     <string name="settings_folders_removed">Removed \"%1$s\" from library</string>
     <string name="folder_item_counts">%1$d audio · %2$d video</string>
     <string name="folder_last_scanned">Last scanned %1$s</string>
@@ -503,7 +507,7 @@
 
     <!-- Automatic device storage scan -->
     <string name="device_scan_dialog_title">Scan device storage?</string>
-    <string name="device_scan_dialog_message">P.U Player can automatically find all music and videos on your device and add them to Music and Videos. Everything stays offline on your phone and no files are ever deleted.</string>
+    <string name="device_scan_dialog_message">PU Player can automatically find all music and videos on your device and add them to Music and Videos. Everything stays offline on your phone and no files are ever deleted.</string>
     <string name="device_scan_dialog_confirm">Scan Device</string>
     <string name="device_scan_dialog_later">Not Now</string>
     <string name="settings_scan_device_storage">Scan device storage</string>
@@ -531,7 +535,7 @@
     <string name="streams_invalid_url">Enter a valid http://, https://, or rtsp:// stream link.</string>
     <string name="streams_playlist_refresh">Refresh playlist</string>
     <string name="streams_playlist_delete_title">Delete playlist?</string>
-    <string name="streams_playlist_delete_message">Remove \"%1$s\" and its %2$d channels from P.U Player?</string>
+    <string name="streams_playlist_delete_message">Remove \"%1$s\" and its %2$d channels from PU Player?</string>
     <string name="streams_playlist_deleted">Deleted playlist \"%1$s\"</string>
     <string name="streams_channel_removed">Removed \"%1$s\"</string>
     <string name="streams_copy_url">Copy link</string>
@@ -558,7 +562,7 @@
     <string name="torrent_pick_file_button">Open .torrent</string>
     <string name="torrent_legal_note">Only download media you have permission to access. Downloads pause seeding automatically when complete to save battery and data.</string>
     <string name="torrent_empty_title">No torrent downloads yet</string>
-    <string name="torrent_empty_subtitle">Paste a magnet link, info-hash, or .torrent URL above, or open a local .torrent file to download and play in P.U Player.</string>
+    <string name="torrent_empty_subtitle">Paste a magnet link, info-hash, or .torrent URL above, or open a local .torrent file to download and play in PU Player.</string>
     <string name="torrent_status_queued">Queued</string>
     <string name="torrent_status_metadata">Finding peers &amp; metadata…</string>
     <string name="torrent_status_downloading">Downloading</string>

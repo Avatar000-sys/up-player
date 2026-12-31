@@ -686,7 +686,7 @@ private fun CassetteTapeTheme(
         val containerHeight = maxHeight
         val shellCorner = if (isPreview) 8.dp else 18.dp
         val displayTitle = title.ifBlank { "Untitled Track" }
-        val displayArtist = artist.ifBlank { "P.U Player" }
+        val displayArtist = artist.ifBlank { "PU Player" }
 
         Box(
             modifier = Modifier

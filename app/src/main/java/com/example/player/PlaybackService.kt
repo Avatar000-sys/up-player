@@ -15,6 +15,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -62,6 +63,26 @@ class PlaybackService : MediaSessionService() {
                     .setAudioProcessors(arrayOf(visualizerProcessor))
                     .build()
             }
+        }.setEnableDecoderFallback(true)
+
+        val trackSelector = DefaultTrackSelector(this).apply {
+            setParameters(
+                buildUponParameters()
+                    .clearVideoSizeConstraints()
+                    .setMinVideoSize(0, 0)
+                    .setMinVideoBitrate(0)
+                    .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+                    .setMaxVideoBitrate(Int.MAX_VALUE)
+                    .setMaxVideoFrameRate(Int.MAX_VALUE)
+                    .setExceedVideoConstraintsIfNecessary(true)
+                    .setExceedRendererCapabilitiesIfNecessary(true)
+                    .setAllowVideoMixedMimeTypeAdaptiveness(true)
+                    .setAllowVideoNonSeamlessAdaptiveness(true)
+                    .setAllowMultipleAdaptiveSelections(true)
+                    .setForceHighestSupportedBitrate(false)
+                    .setForceLowestBitrate(false)
+                    .build()
+            )
         }
 
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
@@ -75,6 +96,7 @@ class PlaybackService : MediaSessionService() {
             .setDataSourceFactory(dataSourceFactory)
 
         val player = ExoPlayer.Builder(this, renderersFactory)
+            .setTrackSelector(trackSelector)
             .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)

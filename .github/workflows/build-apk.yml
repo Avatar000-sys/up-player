@@ -1,4 +1,4 @@
-name: Build Debug APK
+name: PU Player
 
 on:
   push:
@@ -84,14 +84,14 @@ jobs:
           fi
           echo "Temporary debug keystore is ready."
 
-      - name: Build debug APK
+      - name: Build PU Player APK
         id: build_apk
         shell: bash
         run: |
           set -euo pipefail
           gradle :app:assembleDebug --stacktrace --no-daemon
 
-      - name: Verify debug APK
+      - name: Verify PU Player APK
         id: verify_apk
         shell: bash
         run: |
@@ -119,13 +119,13 @@ jobs:
             echo "::error::${APK_PATH} does not have the .apk extension."
             exit 1
           fi
-          echo "Verified debug APK: ${APK_PATH}"
+          echo "Verified PU Player APK: ${APK_PATH}"
 
-      - name: Upload debug APK artifact
+      - name: Upload PU Player artifact
         id: upload_artifact
         uses: actions/upload-artifact@v4
         with:
-          name: app-debug-apk
+          name: PU-Player
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
@@ -140,14 +140,14 @@ jobs:
             exit 1
           fi
           RELEASE_DIR="$(mktemp -d "${RUNNER_TEMP}/release-asset-XXXXXX")"
-          TARGET_APK="${RELEASE_DIR}/app-debug.apk"
+          TARGET_APK="${RELEASE_DIR}/PU-Player.apk"
           cp "$SOURCE_APK" "$TARGET_APK"
           if [[ ! -f "$TARGET_APK" || ! -s "$TARGET_APK" ]]; then
             echo "::error::Failed to prepare release asset at ${TARGET_APK}."
             exit 1
           fi
-          if [[ "$(basename "$TARGET_APK")" != "app-debug.apk" || "$TARGET_APK" != *.apk ]]; then
-            echo "::error::Prepared release asset filename must be exactly app-debug.apk."
+          if [[ "$(basename "$TARGET_APK")" != "PU-Player.apk" || "$TARGET_APK" != *.apk ]]; then
+            echo "::error::Prepared release asset filename must be exactly PU-Player.apk."
             exit 1
           fi
           echo "asset_path=${TARGET_APK}" >> "$GITHUB_OUTPUT"
@@ -176,22 +176,22 @@ jobs:
             echo "::error::Prepared release asset does not end in .apk."
             exit 1
           fi
-          if [[ "$(basename "$ASSET_PATH")" != "app-debug.apk" ]]; then
-            echo "::error::Release asset filename must be exactly app-debug.apk."
+          if [[ "$(basename "$ASSET_PATH")" != "PU-Player.apk" ]]; then
+            echo "::error::Release asset filename must be exactly PU-Player.apk."
             exit 1
           fi
 
-          RELEASE_TAG="debug-apk-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          RELEASE_TITLE="Debug APK Build #${GITHUB_RUN_NUMBER}"
+          RELEASE_TAG="pu-player-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          RELEASE_TITLE="PU Player #${GITHUB_RUN_NUMBER}"
           NOTES_FILE="$(mktemp "${RUNNER_TEMP}/release-notes-XXXXXX.md")"
 
           cat > "$NOTES_FILE" <<EOF
-          Automatically generated debug APK built by GitHub Actions.
+          Automatically generated PU Player APK built by GitHub Actions.
 
           - **GitHub Actions Run Number:** ${GITHUB_RUN_NUMBER}
           - **GitHub Actions Run Attempt:** ${GITHUB_RUN_ATTEMPT}
           - **Source Commit SHA:** ${GITHUB_SHA}
-          - **Release Asset:** app-debug.apk
+          - **Release Asset:** PU-Player.apk
 
           This APK is intended for testing only. It is **not** a Play Store production release and is signed only with a temporary debug keystore.
           EOF
@@ -219,14 +219,14 @@ jobs:
           set -euo pipefail
           if [[ "$RELEASE_OUTCOME" == "success" && -n "${RELEASE_TAG:-}" ]]; then
             RELEASE_URL="$(gh release view "$RELEASE_TAG" --json url -q '.url')"
-            DIRECT_APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/app-debug.apk"
+            DIRECT_APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/PU-Player.apk"
 
             echo "Release Tag: ${RELEASE_TAG}"
             echo "Release Title: ${RELEASE_TITLE}"
             echo "Release Page URL: ${RELEASE_URL}"
-            echo "APK Filename: app-debug.apk"
+            echo "APK Filename: PU-Player.apk"
             echo "DIRECT APK DOWNLOAD: ${DIRECT_APK_URL}"
-            echo "The normal Actions artifact app-debug-apk remains available as a backup."
+            echo "The normal Actions artifact PU-Player remains available as a backup."
 
             {
               echo "### DIRECT APK DOWNLOAD"
@@ -236,18 +236,18 @@ jobs:
               echo "- **Release Tag:** \`${RELEASE_TAG}\`"
               echo "- **Release Title:** ${RELEASE_TITLE}"
               echo "- **Release Page:** ${RELEASE_URL}"
-              echo "- **APK Filename:** \`app-debug.apk\`"
-              echo "- **Backup Artifact:** \`app-debug-apk\` remains available in GitHub Actions."
+              echo "- **APK Filename:** \`PU-Player.apk\`"
+              echo "- **Backup Artifact:** \`PU-Player\` remains available in GitHub Actions."
             } >> "$GITHUB_STEP_SUMMARY"
           else
             echo "::warning::GitHub Release publishing did not succeed."
             if [[ "$BUILD_OUTCOME" == "success" ]]; then
-              echo "The debug APK build succeeded."
+              echo "The PU Player APK build succeeded."
             else
-              echo "The debug APK build did not succeed."
+              echo "The PU Player APK build did not succeed."
             fi
             if [[ "$ARTIFACT_OUTCOME" == "success" ]]; then
-              echo "The Actions artifact named app-debug-apk remains available as a backup."
+              echo "The Actions artifact named PU-Player remains available as a backup."
             fi
             echo "Do not assume the new APK is available through the latest-release direct download link."
 
@@ -256,12 +256,12 @@ jobs:
               echo ""
               echo "Release publishing did not complete successfully."
               if [[ "$BUILD_OUTCOME" == "success" ]]; then
-                echo "- Debug APK build: **Succeeded**"
+                echo "- PU Player APK build: **Succeeded**"
               else
-                echo "- Debug APK build: **Failed**"
+                echo "- PU Player APK build: **Failed**"
               fi
               if [[ "$ARTIFACT_OUTCOME" == "success" ]]; then
-                echo "- Backup Actions artifact \`app-debug-apk\` remains available."
+                echo "- Backup Actions artifact \`PU-Player\` remains available."
               fi
               echo "- The new APK is not confirmed at the latest-release direct download link."
             } >> "$GITHUB_STEP_SUMMARY"

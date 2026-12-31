@@ -8,6 +8,7 @@ import com.example.data.MediaFileClassifier
 import com.example.data.MusicTrackEntity
 import com.example.data.PlaybackSpeeds
 import com.example.data.RecentVideoEntity
+import com.example.data.StreamRepository
 import com.example.data.StreamUrlValidator
 import com.example.player.AbLoopController
 import com.example.player.AbLoopState
@@ -21,6 +22,7 @@ import com.example.player.MusicTrackSorter
 import com.example.player.QueueInsertHelper
 import com.example.player.QueueReorderHelper
 import com.example.player.TimeFormatter
+import com.example.player.VideoQualityFormatter
 import com.example.player.VideoQueueHelper
 import com.example.player.VisualizerBandMath
 import com.example.settings.AccentColorOption
@@ -1044,6 +1046,41 @@ class MarqueeUnitTest {
         assertTrue(caches.all { it.startsWith("https://") && it.contains(v1Hash.uppercase()) })
         assertTrue(TorrentLinkParser.metadataCacheUrls("b".repeat(64)).isEmpty())
         assertTrue(TorrentLinkParser.metadataCacheUrls("invalid").isEmpty())
+    }
+
+    @Test
+    fun videoQualityFormatter_formatsAllResolutionsFromLowestToUltraHighest() {
+        assertEquals("144p", VideoQualityFormatter.formatResolution(256, 144))
+        assertEquals("240p", VideoQualityFormatter.formatResolution(426, 240))
+        assertEquals("360p", VideoQualityFormatter.formatResolution(640, 360))
+        assertEquals("480p (SD)", VideoQualityFormatter.formatResolution(854, 480))
+        assertEquals("720p (HD)", VideoQualityFormatter.formatResolution(1280, 720))
+        assertEquals("1080p (FHD)", VideoQualityFormatter.formatResolution(1920, 1080))
+        assertEquals("1080p (FHD)", VideoQualityFormatter.formatResolution(1080, 1920))
+        assertEquals("800p (FHD)", VideoQualityFormatter.formatResolution(1920, 800))
+        assertEquals("1440p (2K)", VideoQualityFormatter.formatResolution(2560, 1440))
+        assertEquals("2160p (4K)", VideoQualityFormatter.formatResolution(3840, 2160))
+        assertEquals("4320p (8K)", VideoQualityFormatter.formatResolution(7680, 4320))
+        assertNull(VideoQualityFormatter.formatResolution(0, 0))
+
+        assertEquals("450 kbps", VideoQualityFormatter.formatBitrate(450_000))
+        assertEquals("4.5 Mbps", VideoQualityFormatter.formatBitrate(4_500_000))
+        assertEquals("24 Mbps", VideoQualityFormatter.formatBitrate(24_000_000))
+        assertNull(VideoQualityFormatter.formatBitrate(0))
+
+        assertEquals(
+            "2160p (4K) • 60fps • 18 Mbps • H.265 / HEVC",
+            VideoQualityFormatter.buildLabel(3840, 2160, 60f, 18_000_000, "H.265 / HEVC"),
+        )
+        assertEquals(
+            "144p • 220 kbps • H.264 / AVC",
+            VideoQualityFormatter.buildLabel(256, 144, 24f, 220_000, "H.264 / AVC"),
+        )
+        assertEquals(
+            "https://iptv-org.github.io/iptv/languages/tel.m3u",
+            StreamRepository.DEFAULT_TELUGU_PLAYLIST_URL,
+        )
+        assertFalse(AppSettings().defaultTeluguPlaylistSeeded)
     }
 }
 

@@ -37,6 +37,7 @@ class SettingsRepository(private val context: Context) {
         val EQ_PRESET = stringPreferencesKey("eq_preset")
         val EQ_BASS_BOOST = intPreferencesKey("eq_bass_boost")
         val INITIAL_DEVICE_SCAN_DONE = booleanPreferencesKey("initial_device_scan_done")
+        val DEFAULT_TELUGU_PLAYLIST_SEEDED = booleanPreferencesKey("default_telugu_playlist_seeded")
     }
 
     val settings: Flow<AppSettings> = context.marqueeDataStore.data
@@ -75,6 +76,7 @@ class SettingsRepository(private val context: Context) {
                 eqPreset = prefs[Keys.EQ_PRESET] ?: "FLAT",
                 eqBassBoost = (prefs[Keys.EQ_BASS_BOOST] ?: 0).coerceIn(0, 1000),
                 initialDeviceScanDone = prefs[Keys.INITIAL_DEVICE_SCAN_DONE] ?: false,
+                defaultTeluguPlaylistSeeded = prefs[Keys.DEFAULT_TELUGU_PLAYLIST_SEEDED] ?: false,
             )
         }
 
@@ -162,6 +164,12 @@ class SettingsRepository(private val context: Context) {
     suspend fun setInitialDeviceScanDone(done: Boolean) {
         context.marqueeDataStore.edit {
             it[Keys.INITIAL_DEVICE_SCAN_DONE] = done
+        }
+    }
+
+    suspend fun setDefaultTeluguPlaylistSeeded(done: Boolean) {
+        context.marqueeDataStore.edit {
+            it[Keys.DEFAULT_TELUGU_PLAYLIST_SEEDED] = done
         }
     }
 

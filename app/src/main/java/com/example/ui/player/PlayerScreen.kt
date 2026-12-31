@@ -67,9 +67,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -243,26 +240,21 @@ fun PlayerScreen(
         }
     }
 
-    // Immersive fullscreen system bars handling
-    DisposableEffect(activity, state.isFullscreen) {
-        val window = activity?.window
-        if (window != null) {
-            val insetsController = WindowCompat.getInsetsController(window, view)
-            insetsController.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            if (state.isFullscreen) {
-                insetsController.hide(WindowInsetsCompat.Type.systemBars())
+    // Sync mobile navigation buttons & status bar with video player controls auto-hide
+    val shouldHideSystemBars = !isInPipMode &&
+        state.error == null &&
+        (state.isLocked || !controlsVisible)
+    ImmersiveSystemBarsEffect(
+        hideBars = shouldHideSystemBars,
+        onSystemBarsRevealed = {
+            if (state.isLocked) {
+                showUnlockButton = true
             } else {
-                insetsController.show(WindowInsetsCompat.Type.systemBars())
+                controlsVisible = true
+                interactionTick++
             }
-        }
-        onDispose {
-            activity?.window?.let { win ->
-                WindowCompat.getInsetsController(win, view)
-                    .show(WindowInsetsCompat.Type.systemBars())
-            }
-        }
-    }
+        },
+    )
 
     // Automatically rotate video according to physical device position (paused when locked or in PiP)
     DeviceAutoRotateEffect(
@@ -389,6 +381,17 @@ fun PlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(PlayerBackground)
+            .detectEdgeBarReveal(
+                active = shouldHideSystemBars,
+                onReveal = {
+                    if (currentIsLocked) {
+                        showUnlockButton = true
+                    } else {
+                        controlsVisible = true
+                        interactionTick++
+                    }
+                },
+            )
             .focusRequester(focusRequester)
             .focusable()
             .onPreviewKeyEvent { keyEvent ->
@@ -768,9 +771,13 @@ fun PlayerScreen(
 
     if (showTracksSheet && !isInPipMode) {
         TracksSheet(
+            videoTracks = state.videoTracks,
+            isVideoQualityAuto = state.isVideoQualityAuto,
+            activeVideoQualityLabel = state.activeVideoQualityLabel,
             audioTracks = state.audioTracks,
             subtitleTracks = state.subtitleTracks,
             subtitlesDisabled = state.subtitlesDisabled,
+            onSelectVideoQuality = viewModel::selectVideoQuality,
             onSelectAudio = viewModel::selectAudioTrack,
             onSelectSubtitle = viewModel::selectSubtitleTrack,
             onLoadExternalSubtitle = onOpenSubtitlePicker,

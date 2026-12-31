@@ -107,6 +107,10 @@ class SettingsViewModel(
         settingsRepository.setInitialDeviceScanDone(done)
     }
 
+    fun setDefaultTeluguPlaylistSeeded(done: Boolean) = viewModelScope.launch {
+        settingsRepository.setDefaultTeluguPlaylistSeeded(done)
+    }
+
     fun scanDeviceStorage(includeAudio: Boolean = true, includeVideo: Boolean = true) {
         folderRepository.scanDeviceMedia(includeAudio = includeAudio, includeVideo = includeVideo)
     }

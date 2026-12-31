@@ -36,6 +36,10 @@ class StreamRepository(
         dao.getAnyStreamByUrl(url)
     }
 
+    suspend fun hasPlaylistBySourceUri(url: String): Boolean = withContext(Dispatchers.IO) {
+        dao.getPlaylistBySourceUri(url) != null
+    }
+
     suspend fun saveDirectStream(
         url: String,
         title: String? = null,
@@ -311,6 +315,8 @@ class StreamRepository(
     }
 
     companion object {
+        const val DEFAULT_TELUGU_PLAYLIST_URL = "https://iptv-org.github.io/iptv/languages/tel.m3u"
+        const val DEFAULT_TELUGU_PLAYLIST_NAME = "Telugu Live TV"
         private const val BROWSER_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
         private const val CONNECT_TIMEOUT_MS = 12_000

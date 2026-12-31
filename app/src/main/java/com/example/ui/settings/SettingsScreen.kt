@@ -580,7 +580,7 @@ fun SettingsScreen(
                                                         NowPlayingThemeStage(
                                                             theme = theme,
                                                             title = "Preview",
-                                                            artist = "P.U Player",
+                                                            artist = "PU Player",
                                                             artworkBitmap = null,
                                                             isPlaying = true,
                                                             progressFraction = 0.42f,

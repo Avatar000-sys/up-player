@@ -240,6 +240,14 @@ class MusicPlayerViewModel(
         }
     }
 
+    val controlsAutoHideSec: StateFlow<Int> = settingsRepository.settings
+        .map { it.controlsAutoHideSec }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = 4,
+        )
+
     val filteredTracks: StateFlow<List<MusicTrackEntity>> = combine(
         allTracks,
         playlistMemberships,

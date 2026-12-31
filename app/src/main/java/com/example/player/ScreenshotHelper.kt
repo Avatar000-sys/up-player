@@ -102,7 +102,7 @@ object ScreenshotHelper {
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/P.U Player")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/PU Player")
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
             val resolver = context.contentResolver
@@ -130,7 +130,7 @@ object ScreenshotHelper {
             @Suppress("DEPRECATION")
             val picturesDir = File(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
-                "P.U Player",
+                "PU Player",
             )
             if (!picturesDir.exists() && !picturesDir.mkdirs()) return false
             val target = File(picturesDir, fileName)

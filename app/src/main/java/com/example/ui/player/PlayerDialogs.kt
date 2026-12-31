@@ -64,9 +64,13 @@ import com.example.ui.theme.PlayerOnControlMuted
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TracksSheet(
+    videoTracks: List<TrackOption>,
+    isVideoQualityAuto: Boolean,
+    activeVideoQualityLabel: String?,
     audioTracks: List<TrackOption>,
     subtitleTracks: List<TrackOption>,
     subtitlesDisabled: Boolean,
+    onSelectVideoQuality: (TrackOption?) -> Unit,
     onSelectAudio: (TrackOption) -> Unit,
     onSelectSubtitle: (TrackOption?) -> Unit,
     onLoadExternalSubtitle: () -> Unit,
@@ -90,6 +94,53 @@ fun TracksSheet(
                 color = PlayerOnControl,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
+
+            if (videoTracks.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.tracks_video_section),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = PlayerOnControlMuted,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                )
+                PlayerGlassPanel(shape = RoundedCornerShape(18.dp)) {
+                    Column {
+                        val autoLabel = if (!activeVideoQualityLabel.isNullOrBlank()) {
+                            stringResource(R.string.tracks_video_auto_current, activeVideoQualityLabel)
+                        } else {
+                            stringResource(R.string.tracks_video_auto)
+                        }
+                        TrackOptionRow(
+                            label = autoLabel,
+                            selected = isVideoQualityAuto,
+                            onClick = {
+                                onSelectVideoQuality(null)
+                                onDismiss()
+                            },
+                            testTag = "track_video_auto",
+                        )
+                        videoTracks.forEach { track ->
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                            TrackOptionRow(
+                                label = track.label,
+                                selected = !isVideoQualityAuto && track.isSelected,
+                                onClick = {
+                                    onSelectVideoQuality(track)
+                                    onDismiss()
+                                },
+                                testTag = "track_video_${track.id}",
+                            )
+                        }
+                    }
+                }
+                if (videoTracks.size == 1) {
+                    Text(
+                        text = stringResource(R.string.tracks_video_single),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PlayerOnControlMuted,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
+            }
 
             Text(
                 text = stringResource(R.string.tracks_audio_section),

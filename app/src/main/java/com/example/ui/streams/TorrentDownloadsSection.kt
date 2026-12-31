@@ -82,6 +82,7 @@ import com.example.torrent.TorrentDownloadEntity
 import com.example.torrent.TorrentLinkParser
 import com.example.torrent.TorrentMediaFile
 import com.example.torrent.TorrentRepository
+import com.example.torrent.TorrentDownloadService
 import com.example.torrent.TorrentStatus
 import com.example.ui.theme.GlassButton
 import com.example.ui.theme.GlassCard
@@ -100,6 +101,7 @@ internal fun rememberTorrentUiController(
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val downloads by torrentRepository.downloads.collectAsStateWithLifecycle(initialValue = emptyList())
+    val liveDiagnostics by TorrentDownloadService.liveDiagnostics.collectAsStateWithLifecycle()
 
     var urlInput by rememberSaveable { mutableStateOf("") }
     var inlineError by remember { mutableStateOf<String?>(null) }
@@ -163,6 +165,7 @@ internal fun rememberTorrentUiController(
 
     return TorrentUiState(
         downloads = downloads,
+        liveDiagnostics = liveDiagnostics,
         urlInput = urlInput,
         inlineError = inlineError,
         torrentToDelete = torrentToDelete,
@@ -189,6 +192,7 @@ internal fun rememberTorrentUiController(
 
 internal data class TorrentUiState(
     val downloads: List<TorrentDownloadEntity>,
+    val liveDiagnostics: Map<Long, String> = emptyMap(),
     val urlInput: String,
     val inlineError: String?,
     val torrentToDelete: TorrentDownloadEntity?,
@@ -410,6 +414,7 @@ internal fun LazyListScope.torrentSectionItems(
             TorrentDownloadCard(
                 entity = entity,
                 mediaFiles = mediaFiles,
+                diagnosticText = uiState.liveDiagnostics[entity.id],
                 darkTheme = darkTheme,
                 accent = accent,
                 testTag = "torrent_item_row_$index",
@@ -555,6 +560,7 @@ internal fun TorrentDialogsHost(
 private fun TorrentDownloadCard(
     entity: TorrentDownloadEntity,
     mediaFiles: List<TorrentMediaFile>,
+    diagnosticText: String?,
     darkTheme: Boolean,
     accent: Color,
     testTag: String,
@@ -667,6 +673,15 @@ private fun TorrentDownloadCard(
                     color = accent,
                     trackColor = if (darkTheme) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f),
                 )
+                if (!diagnosticText.isNullOrBlank()) {
+                    Text(
+                        text = diagnosticText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             } else if (status == TorrentStatus.DOWNLOADING || status == TorrentStatus.PAUSED) {
                 LinearProgressIndicator(
                     progress = { entity.progress.coerceIn(0f, 1f) },
@@ -686,7 +701,11 @@ private fun TorrentDownloadCard(
                         append(" / ${TorrentLinkParser.formatBytes(entity.totalBytes)}")
                     }
                     if (status == TorrentStatus.DOWNLOADING) {
-                        append(" · ${entity.peers} peers")
+                        if (entity.seeds > 0) {
+                            append(" · ${entity.seeds} seeds · ${entity.peers} peers")
+                        } else {
+                            append(" · ${entity.peers} peers")
+                        }
                         if (entity.downloadSpeedBps > 0L && entity.remainingBytes > 0L) {
                             append(" · ETA ${TorrentLinkParser.formatEta(entity.remainingBytes, entity.downloadSpeedBps)}")
                         }

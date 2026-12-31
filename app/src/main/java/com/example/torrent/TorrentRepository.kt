@@ -131,7 +131,7 @@ class TorrentRepository(
 
         val saveDir = createUniqueSaveDir(displayName)
         val localUri = Uri.fromFile(localFile).toString()
-        val existing = dao.getBySourceUri(uriString)
+        val existing = dao.getBySourceUri(localUri) ?: dao.getBySourceUri(uriString)
         if (existing != null) {
             return@withContext AddTorrentResult.Started(existing, alreadyExists = true)
         }
@@ -184,9 +184,13 @@ class TorrentRepository(
 
     private fun createUniqueSaveDir(folderName: String): File {
         val root = TorrentDownloadService.torrentRootDir(context)
-        val candidate = File(root, "${folderName}_${System.currentTimeMillis().toString(36)}")
-        candidate.mkdirs()
-        return candidate
+        val suffix = System.currentTimeMillis().toString(36)
+        val candidate = File(root, "${folderName}_$suffix")
+        if (candidate.mkdirs() || candidate.isDirectory) {
+            return candidate
+        }
+        val fallbackRoot = File(context.filesDir, "Torrents").apply { mkdirs() }
+        return File(fallbackRoot, "${folderName}_$suffix").apply { mkdirs() }
     }
 
     private fun queryDisplayName(uri: Uri): String? {

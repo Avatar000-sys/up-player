@@ -25,8 +25,8 @@ object TorrentLinkParser {
     private val HEX_40_REGEX = Regex("^[a-fA-F0-9]{40}$")
     private val HEX_64_REGEX = Regex("^[a-fA-F0-9]{64}$")
     private val BASE32_32_REGEX = Regex("^[a-zA-Z2-7]{32}$")
-    private val BTIH_REGEX = Regex("urn:btih:([a-fA-F0-9]{40}|[a-zA-Z2-7]{32})", RegexOption.IGNORE_CASE)
-    private val BTMH_REGEX = Regex("urn:btmh:1220([a-fA-F0-9]{64})", RegexOption.IGNORE_CASE)
+    private val BTIH_REGEX = Regex("urn(?::|%3a)btih(?::|%3a)([a-fA-F0-9]{40}|[a-zA-Z2-7]{32})", RegexOption.IGNORE_CASE)
+    private val BTMH_REGEX = Regex("urn(?::|%3a)btmh(?::|%3a)1220([a-fA-F0-9]{64})", RegexOption.IGNORE_CASE)
     private val DN_PARAM_REGEX = Regex("[?&]dn=([^&]+)", RegexOption.IGNORE_CASE)
     private val UNSAFE_FILE_CHARS = Regex("[\\\\/:*?\"<>|\\p{Cntrl}]")
 
@@ -67,13 +67,26 @@ object TorrentLinkParser {
             )
         }
 
-        // Magnet URI (v1 btih hex/base32 or v2 btmh)
+        // Bare 64-char SHA-256 v2 info-hash
+        if (HEX_64_REGEX.matches(trimmed)) {
+            val hash = trimmed.lowercase(Locale.US)
+            return TorrentSource.Magnet(
+                uri = "magnet:?xt=urn:btmh:1220$hash",
+                infoHash = hash,
+                displayName = null,
+                isV2 = true,
+            )
+        }
+
+        // Magnet URI (v1 btih hex/base32 or v2 btmh; normalizes URL-encoded urn%3Abtih%3A)
         if (trimmed.startsWith("magnet:", ignoreCase = true)) {
-            val normalizedUri = if (trimmed.startsWith("magnet:", ignoreCase = false)) {
+            val normalizedUri = (if (trimmed.startsWith("magnet:", ignoreCase = false)) {
                 trimmed
             } else {
                 "magnet:" + trimmed.substring(7)
-            }
+            })
+                .replace("urn%3Abtih%3A", "urn:btih:", ignoreCase = true)
+                .replace("urn%3Abtmh%3A", "urn:btmh:", ignoreCase = true)
             val displayName = extractDisplayName(normalizedUri)
 
             val btihMatch = BTIH_REGEX.find(normalizedUri)
@@ -152,13 +165,13 @@ object TorrentLinkParser {
 
     /**
      * Lightweight sanity check verifying the fetched bytes resemble a bencoded torrent dictionary.
+     * Scans the full payload so torrents with large tracker/url-list headers are accepted.
      */
     fun isValidTorrentPayload(bytes: ByteArray): Boolean {
         if (bytes.size < 16) return false
         if (bytes[0] != 'd'.code.toByte()) return false
         val marker = "4:info".toByteArray(Charsets.US_ASCII)
-        val searchLimit = minOf(bytes.size, 65_536)
-        return indexOfBytes(bytes, marker, searchLimit) >= 0
+        return indexOfBytes(bytes, marker, bytes.size) >= 0
     }
 
     fun base32ToHex(base32: String): String? {
@@ -256,6 +269,76 @@ object TorrentLinkParser {
         }
     }
 
+    /**
+     * Curated public BitTorrent trackers appended to public magnets/torrents (never private torrents)
+     * so links with missing or dead trackers immediately discover peers even before DHT bootstraps.
+     */
+    val DEFAULT_PUBLIC_TRACKERS: List<String> = listOf(
+        "udp://tracker.opentrackr.org:1337/announce",
+        "udp://open.stealth.si:80/announce",
+        "udp://tracker.torrent.eu.org:451/announce",
+        "udp://open.demonii.com:1337/announce",
+        "udp://exodus.desync.com:6969/announce",
+        "udp://tracker.openbittorrent.com:6969/announce",
+        "udp://tracker.tiny-vps.com:6969/announce",
+        "udp://tracker.cyberia.is:6969/announce",
+        "udp://opentracker.i2p.rocks:6969/announce",
+        "udp://tracker.dler.org:6969/announce",
+        "udp://tracker.moeking.me:6969/announce",
+        "udp://explodie.org:6969/announce",
+        "udp://tracker1.bt.moack.co.kr:80/announce",
+        "udp://tracker.theoks.net:6969/announce",
+        "udp://movies.zsw.ca:6969/announce",
+        "http://tracker.opentrackr.org:1337/announce",
+        "http://tracker.openbittorrent.com:80/announce",
+        "https://tracker.tamersunion.org:443/announce",
+        "https://tracker.loligirl.cn:443/announce",
+        "https://tracker2.ctix.cn:443/announce",
+    )
+
+    /**
+     * Merges [existing] trackers first (preserving priority order) followed by any missing
+     * entries from [fallbacks], deduplicating case-insensitively and dropping blank/unsafe URLs.
+     */
+    fun mergeTrackers(
+        existing: List<String>,
+        fallbacks: List<String> = DEFAULT_PUBLIC_TRACKERS,
+    ): List<String> {
+        val seen = HashSet<String>()
+        val merged = ArrayList<String>(existing.size + fallbacks.size)
+        for (raw in existing + fallbacks) {
+            val cleaned = raw.trim()
+            if (cleaned.isEmpty()) continue
+            val lower = cleaned.lowercase(Locale.US)
+            val allowed = lower.startsWith("udp://") ||
+                lower.startsWith("http://") ||
+                lower.startsWith("https://") ||
+                lower.startsWith("wss://") ||
+                lower.startsWith("ws://")
+            if (!allowed) continue
+            val key = lower.trimEnd('/')
+            if (seen.add(key)) {
+                merged.add(cleaned)
+            }
+        }
+        return merged
+    }
+
+    /**
+     * Returns HTTPS torrent metadata cache URLs for a 40-char SHA-1 v1 info-hash.
+     * Callers MUST verify the downloaded .torrent info-hash matches [infoHashHex] cryptographically.
+     */
+    fun metadataCacheUrls(infoHashHex: String): List<String> {
+        val cleaned = infoHashHex.trim()
+        if (!HEX_40_REGEX.matches(cleaned)) return emptyList()
+        val upper = cleaned.uppercase(Locale.US)
+        return listOf(
+            "https://itorrents.org/torrent/$upper.torrent",
+            "https://torcache.net/torrent/$upper.torrent",
+            "https://btcache.me/torrent/$upper",
+        )
+    }
+
     private fun indexOfBytes(haystack: ByteArray, needle: ByteArray, limit: Int): Int {
         if (needle.isEmpty() || limit < needle.size) return -1
         val maxStart = limit - needle.size
@@ -268,3 +351,4 @@ object TorrentLinkParser {
         return -1
     }
 }
+

@@ -46,8 +46,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import java.io.FileNotFoundException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.Locale
+import javax.net.ssl.SSLException
 
 class PlayerViewModel(
     private val appContext: Context,
@@ -82,6 +87,7 @@ class PlayerViewModel(
     private var currentExternalSubConfig: MediaItem.SubtitleConfiguration? = null
     private var cachedFileSize: Long? = null
     private var cachedMimeType: String? = null
+    private var retriedStreamWithoutMimeHint = false
     private val queueTitles = mutableMapOf<String, String>()
 
     private val playerListener = object : Player.Listener {
@@ -319,6 +325,7 @@ class PlayerViewModel(
                     ?: savedStream?.title
                     ?: StreamUrlValidator.deriveTitleFromUrl(validUrl)
                 val mimeHint = StreamUrlValidator.inferMimeType(validUrl)
+                retriedStreamWithoutMimeHint = false
                 cachedFileSize = null
                 cachedMimeType = mimeHint
 
@@ -995,9 +1002,36 @@ class PlayerViewModel(
         }
     }
 
+    @androidx.annotation.OptIn(UnstableApi::class)
     private fun handlePlaybackError(error: PlaybackException) {
         val cause = error.cause
-        val isNetwork = StreamUrlValidator.isNetworkStream(_uiState.value.currentUri)
+        val currentUri = _uiState.value.currentUri
+        val isNetwork = StreamUrlValidator.isNetworkStream(currentUri)
+
+        // If a stream failed parsing with an inferred MIME hint (e.g. a .ts or query-param URL
+        // that actually serves MP4/HLS/DASH), retry once letting ExoPlayer auto-sniff the stream.
+        val isParsingError = error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+            error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ||
+            error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED
+        if (isNetwork && isParsingError && !retriedStreamWithoutMimeHint && cachedMimeType != null && currentUri != null) {
+            val controller = mediaController
+            if (controller != null) {
+                retriedStreamWithoutMimeHint = true
+                cachedMimeType = null
+                val fallbackItem = buildMediaItem(
+                    uri = Uri.parse(currentUri),
+                    title = _uiState.value.title,
+                    subtitleConfig = currentExternalSubConfig,
+                    mimeTypeHint = null,
+                )
+                controller.setMediaItem(fallbackItem, 0L)
+                controller.prepare()
+                controller.playWhenReady = true
+                refreshVideoInfo()
+                return
+            }
+        }
+
         val errorKind = when {
             cause is SecurityException -> VideoErrorKind.PERMISSION_REVOKED
             cause is FileNotFoundException -> VideoErrorKind.FILE_NOT_FOUND
@@ -1036,6 +1070,12 @@ class PlayerViewModel(
             VideoErrorKind.UNKNOWN -> R.string.error_title_corrupt to R.string.error_msg_corrupt
         }
 
+        val detailedMessage = if (isNetwork) {
+            buildNetworkErrorMessage(error, appContext.getString(msgRes))
+        } else {
+            appContext.getString(msgRes)
+        }
+
         _uiState.update {
             it.copy(
                 isPlaying = false,
@@ -1043,11 +1083,41 @@ class PlayerViewModel(
                 error = VideoError(
                     kind = errorKind,
                     title = appContext.getString(titleRes),
-                    message = appContext.getString(msgRes),
+                    message = detailedMessage,
                     uri = it.currentUri,
                     canOfferRemoveFromRecent = it.isInRecentHistory,
                 ),
             )
+        }
+    }
+
+    @androidx.annotation.OptIn(UnstableApi::class)
+    private fun buildNetworkErrorMessage(error: PlaybackException, fallback: String): String {
+        val cause = generateSequence<Throwable>(error.cause) { it.cause }.take(6).toList()
+        val httpError = cause.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
+        if (httpError != null) {
+            return when (httpError.responseCode) {
+                401, 403 -> "Stream server denied access (HTTP ${httpError.responseCode}). The link may be expired, geo-blocked, or require authentication."
+                404 -> "Stream not found on server (HTTP 404). Check the stream link."
+                in 500..599 -> "Stream server error (HTTP ${httpError.responseCode}). Try again later."
+                else -> "Stream server returned HTTP ${httpError.responseCode}."
+            }
+        }
+        return when {
+            cause.any { it is UnknownHostException } ->
+                "Host not found. Check the stream URL and your internet connection."
+            cause.any { it is SocketTimeoutException } ->
+                "Connection timed out while contacting the stream server."
+            cause.any { it is SSLException } ->
+                "Secure connection (SSL/TLS) failed for this stream server."
+            error.errorCode == PlaybackException.ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED ->
+                "Unencrypted HTTP connection was blocked by the system."
+            error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+                error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED ->
+                "This stream format is not supported."
+            error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ->
+                "The stream playlist or manifest could not be parsed."
+            else -> fallback
         }
     }
 

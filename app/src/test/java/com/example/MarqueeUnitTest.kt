@@ -920,5 +920,132 @@ class MarqueeUnitTest {
         assertEquals(700L, entity.remainingBytes)
         assertEquals(0L, entity.copy(downloadedBytes = 1500L).remainingBytes)
     }
+
+    @Test
+    fun routeUriCodec_roundTripsComplexStreamAndFileUris() {
+        val codec = com.example.ui.navigation.RouteUriCodec
+        val uris = listOf(
+            "https://cdn.example.com/live/master.m3u8?token=abc&sig=1%202#hd",
+            "http://iptv.local:8080/live/user pass/channel 1.ts?output=m3u8&format=hls",
+            "file:///storage/emulated/0/Download/Torrents/My%20Movie/video.mkv",
+            "rtsps://cam.example.com:322/stream?auth=a=b&c=d",
+        )
+        for (raw in uris) {
+            val encoded = codec.encode(raw)
+            assertTrue(encoded.startsWith("b64:"))
+            assertFalse(encoded.contains('?'))
+            assertFalse(encoded.contains('&'))
+            assertFalse(encoded.contains('#'))
+            assertFalse(encoded.contains(' '))
+            assertEquals(raw, codec.decode(encoded))
+        }
+        // Raw unencoded values pass through cleanly
+        assertEquals("content://media/external/video/1", codec.decode("content://media/external/video/1"))
+    }
+
+    @Test
+    fun streamUrlValidator_handlesSpacesEntitiesBareDomainsRtspsAndQueryHints() {
+        assertEquals(
+            "https://iptv.example.com/my%20channel.m3u8?a=1&b=2",
+            StreamUrlValidator.normalizeAndValidateStreamUrl("  \"https://iptv.example.com/my channel.m3u8?a=1&amp;b=2\"  "),
+        )
+        assertEquals(
+            "https://stream.example.com/live/index.m3u8",
+            StreamUrlValidator.normalizeAndValidateStreamUrl("stream.example.com/live/index.m3u8"),
+        )
+        assertEquals(
+            "rtsps://cam.example.com:322/live",
+            StreamUrlValidator.normalizeAndValidateStreamUrl("rtsps://cam.example.com:322/live"),
+        )
+        assertTrue(StreamUrlValidator.isNetworkStream("rtsps://cam.example.com:322/live"))
+        assertTrue(StreamUrlValidator.isM3uPlaylistOnlyUrl("https://iptv.example.com/list.m3u?token=abc"))
+        assertFalse(StreamUrlValidator.isM3uPlaylistOnlyUrl("https://iptv.example.com/master.m3u8"))
+
+        assertEquals(
+            "application/x-mpegURL",
+            StreamUrlValidator.inferMimeType("http://iptv.example.com/get?id=12&output=m3u8"),
+        )
+        assertEquals(
+            "application/dash+xml",
+            StreamUrlValidator.inferMimeType("http://cdn.example.com/play?format=dash"),
+        )
+        assertEquals(
+            "video/mp2t",
+            StreamUrlValidator.inferMimeType("http://iptv.example.com/live?output=ts"),
+        )
+        assertEquals(
+            "HLS",
+            StreamUrlValidator.detectProtocolBadge("http://iptv.example.com/get?id=12&output=hls"),
+        )
+    }
+
+    @Test
+    fun m3uParser_detectsExtendedHlsManifestTags() {
+        val initMapHls = """
+            #EXTM3U
+            #EXT-X-VERSION:7
+            #EXT-X-INDEPENDENT-SEGMENTS
+            #EXT-X-MAP:URI="init.mp4"
+            chunk0.m4s
+        """.trimIndent()
+        assertEquals(M3uParseResult.HlsMediaPlaylist, M3uParser.parse(initMapHls))
+    }
+
+    @Test
+    fun torrentLinkParser_supportsEncodedUrnBareV2AndLargeHeaderPayload() {
+        val hexHash = "0123456789abcdef0123456789abcdef01234567"
+        val encodedMagnet = TorrentLinkParser.parse(
+            "magnet:?xt=urn%3Abtih%3A${hexHash.uppercase()}&dn=Encoded%20Movie"
+        ) as TorrentSource.Magnet
+        assertEquals(hexHash, encodedMagnet.infoHash)
+        assertEquals("Encoded Movie", encodedMagnet.displayName)
+
+        val v2Hash = "b".repeat(64)
+        val bareV2 = TorrentLinkParser.parse("  $v2Hash  ") as TorrentSource.Magnet
+        assertEquals(v2Hash, bareV2.infoHash)
+        assertEquals("magnet:?xt=urn:btmh:1220$v2Hash", bareV2.uri)
+        assertTrue(bareV2.isV2)
+
+        // Large announce-list (> 64 KB) before 4:info marker must still validate
+        val padding = "http://tracker.example.com/announce".repeat(2500)
+        val largeHeaderPayload = ("d8:announce${padding.length}:$padding" + "4:infod4:name4:testee")
+            .toByteArray(Charsets.US_ASCII)
+        assertTrue(largeHeaderPayload.size > 64 * 1024)
+        assertTrue(TorrentLinkParser.isValidTorrentPayload(largeHeaderPayload))
+    }
+
+    @Test
+    fun torrentLinkParser_mergesTrackersAndBuildsMetadataCacheUrls() {
+        val merged = TorrentLinkParser.mergeTrackers(
+            existing = listOf(
+                "udp://custom.tracker:1337/announce",
+                "UDP://TRACKER.OPENTRACKR.ORG:1337/announce/",
+                "javascript:alert(1)",
+                "   ",
+            ),
+            fallbacks = listOf(
+                "udp://tracker.opentrackr.org:1337/announce",
+                "https://tracker.tamersunion.org:443/announce",
+            ),
+        )
+        assertEquals(
+            listOf(
+                "udp://custom.tracker:1337/announce",
+                "UDP://TRACKER.OPENTRACKR.ORG:1337/announce/",
+                "https://tracker.tamersunion.org:443/announce",
+            ),
+            merged,
+        )
+        assertTrue(TorrentLinkParser.DEFAULT_PUBLIC_TRACKERS.size >= 15)
+
+        val v1Hash = "0123456789abcdef0123456789abcdef01234567"
+        val caches = TorrentLinkParser.metadataCacheUrls(v1Hash)
+        assertEquals(3, caches.size)
+        assertTrue(caches.all { it.startsWith("https://") && it.contains(v1Hash.uppercase()) })
+        assertTrue(TorrentLinkParser.metadataCacheUrls("b".repeat(64)).isEmpty())
+        assertTrue(TorrentLinkParser.metadataCacheUrls("invalid").isEmpty())
+    }
 }
+
+
 

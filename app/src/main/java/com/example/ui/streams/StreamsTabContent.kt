@@ -240,24 +240,6 @@ fun StreamsTabContent(
         }
     }
 
-    val onPlayDirectUrl: () -> Unit = {
-        focusManager.clearFocus()
-        val validUrl = StreamUrlValidator.normalizeAndValidateStreamUrl(urlInput)
-        if (validUrl == null) {
-            inlineError = context.getString(R.string.streams_invalid_url)
-        } else {
-            inlineError = null
-            val chosenName = nameInput.trim().takeIf { it.isNotBlank() }
-            scope.launch {
-                val saved = streamRepository.saveDirectStream(validUrl, title = chosenName, markPlayed = true)
-                val title = saved?.title ?: chosenName ?: StreamUrlValidator.deriveTitleFromUrl(validUrl)
-                urlInput = ""
-                nameInput = ""
-                onPlayStreamQueue(listOf(validUrl), 0, mapOf(validUrl to title))
-            }
-        }
-    }
-
     val onImportRemoteM3u: () -> Unit = {
         focusManager.clearFocus()
         val validUrl = StreamUrlValidator.normalizeAndValidatePlaylistUrl(urlInput)
@@ -271,6 +253,26 @@ fun StreamsTabContent(
                 val result = streamRepository.importRemotePlaylist(validUrl, customName = chosenName)
                 isImporting = false
                 handleImportResult(result)
+            }
+        }
+    }
+
+    val onPlayDirectUrl: () -> Unit = {
+        focusManager.clearFocus()
+        val validUrl = StreamUrlValidator.normalizeAndValidateStreamUrl(urlInput)
+        if (validUrl == null) {
+            inlineError = context.getString(R.string.streams_invalid_url)
+        } else if (StreamUrlValidator.isM3uPlaylistOnlyUrl(validUrl)) {
+            onImportRemoteM3u()
+        } else {
+            inlineError = null
+            val chosenName = nameInput.trim().takeIf { it.isNotBlank() }
+            scope.launch {
+                val saved = streamRepository.saveDirectStream(validUrl, title = chosenName, markPlayed = true)
+                val title = saved?.title ?: chosenName ?: StreamUrlValidator.deriveTitleFromUrl(validUrl)
+                urlInput = ""
+                nameInput = ""
+                onPlayStreamQueue(listOf(validUrl), 0, mapOf(validUrl to title))
             }
         }
     }

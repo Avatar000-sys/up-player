@@ -66,6 +66,7 @@ import com.example.ui.home.HomeHubScreen
 import com.example.ui.home.HomeTab
 import com.example.ui.music.MusicPlayerScreen
 import com.example.ui.navigation.MarqueeRoute
+import com.example.ui.navigation.RouteUriCodec
 import com.example.ui.player.PlayerScreen
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.theme.GlassButton
@@ -229,7 +230,7 @@ class MainActivity : ComponentActivity() {
                     incomingVideoUri = null
                     selectedTab = HomeTab.VIDEO
                     musicViewModel.clearVideoTakeover()
-                    navController.navigate(MarqueeRoute.Player(uri)) {
+                    navController.navigate(MarqueeRoute.Player(RouteUriCodec.encode(uri))) {
                         launchSingleTop = true
                     }
                 }
@@ -261,7 +262,7 @@ class MainActivity : ComponentActivity() {
                         appContainer.recentVideoRepository.persistReadPermission(uri)
                         musicViewModel.clearVideoTakeover()
                         playerViewModel.setVideoQueue(emptyList())
-                        navController.navigate(MarqueeRoute.Player(uri.toString())) {
+                        navController.navigate(MarqueeRoute.Player(RouteUriCodec.encode(uri.toString()))) {
                             launchSingleTop = true
                         }
                     } else if (uris.size > 1) {
@@ -270,7 +271,7 @@ class MainActivity : ComponentActivity() {
                             val firstUri = playerViewModel.setVideoQueue(importedUris, startIndex = 0, shuffle = false)
                             if (firstUri != null) {
                                 musicViewModel.clearVideoTakeover()
-                                navController.navigate(MarqueeRoute.Player(firstUri)) {
+                                navController.navigate(MarqueeRoute.Player(RouteUriCodec.encode(firstUri))) {
                                     launchSingleTop = true
                                 }
                             }
@@ -315,7 +316,7 @@ class MainActivity : ComponentActivity() {
                                         shuffle = false,
                                         titlesByUri = mapOf(result.url to result.title),
                                     )
-                                    navController.navigate(MarqueeRoute.Player(result.url)) {
+                                    navController.navigate(MarqueeRoute.Player(RouteUriCodec.encode(result.url))) {
                                         launchSingleTop = true
                                     }
                                 }
@@ -420,7 +421,7 @@ class MainActivity : ComponentActivity() {
                             onOpenRecentVideo = { uri ->
                                 musicViewModel.clearVideoTakeover()
                                 playerViewModel.setVideoQueue(emptyList())
-                                navController.navigate(MarqueeRoute.Player(uri)) {
+                                navController.navigate(MarqueeRoute.Player(RouteUriCodec.encode(uri))) {
                                     launchSingleTop = true
                                 }
                             },
@@ -428,7 +429,7 @@ class MainActivity : ComponentActivity() {
                                 val target = playerViewModel.setVideoQueue(uris, startIdx, shuffle)
                                 if (target != null) {
                                     musicViewModel.clearVideoTakeover()
-                                    navController.navigate(MarqueeRoute.Player(target)) {
+                                    navController.navigate(MarqueeRoute.Player(RouteUriCodec.encode(target))) {
                                         launchSingleTop = true
                                     }
                                 }
@@ -442,7 +443,7 @@ class MainActivity : ComponentActivity() {
                                 )
                                 if (target != null) {
                                     musicViewModel.clearVideoTakeover()
-                                    navController.navigate(MarqueeRoute.Player(target)) {
+                                    navController.navigate(MarqueeRoute.Player(RouteUriCodec.encode(target))) {
                                         launchSingleTop = true
                                     }
                                 }
@@ -471,7 +472,7 @@ class MainActivity : ComponentActivity() {
                         isOnPlayerRoute = true
                         PlayerScreen(
                             viewModel = playerViewModel,
-                            videoUri = route.videoUri,
+                            videoUri = RouteUriCodec.decode(route.videoUri),
                             isInPipMode = isInPipMode,
                             onBack = { navController.popBackStack() },
                             onOpenVideoPicker = { openVideoLauncher.launch(arrayOf("video/*")) },

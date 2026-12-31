@@ -2,9 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Network permissions for online streams and IPTV M3U playlists -->
+    <!-- Network permissions for online streams, IPTV M3U playlists, and torrent P2P -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 
     <!-- Media playback foreground service for background audio and system media controls -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

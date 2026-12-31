@@ -223,16 +223,24 @@ class StreamRepository(
         while (redirects <= MAX_REDIRECTS) {
             val valid = StreamUrlValidator.normalizeAndValidatePlaylistUrl(currentUrl)
                 ?: throw IllegalArgumentException("Unsupported redirect URL.")
-            val conn = (URL(valid).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = false
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                requestMethod = "GET"
-                setRequestProperty("User-Agent", "PUPlayer/1.0")
-                setRequestProperty("Accept", "application/x-mpegurl, application/vnd.apple.mpegurl, text/plain, */*")
+            val conn = try {
+                (URL(valid).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    connectTimeout = CONNECT_TIMEOUT_MS
+                    readTimeout = READ_TIMEOUT_MS
+                    requestMethod = "GET"
+                    setRequestProperty("User-Agent", BROWSER_USER_AGENT)
+                    setRequestProperty("Accept", "*/*")
+                }
+            } catch (e: Exception) {
+                throw IllegalStateException(friendlyNetworkMessage(e), e)
             }
             try {
-                val code = conn.responseCode
+                val code = try {
+                    conn.responseCode
+                } catch (e: Exception) {
+                    throw IllegalStateException(friendlyNetworkMessage(e), e)
+                }
                 if (code in 300..399) {
                     val location = conn.getHeaderField("Location")
                         ?: throw IllegalStateException("Playlist redirect missing target URL.")
@@ -241,7 +249,14 @@ class StreamRepository(
                     continue
                 }
                 if (code !in 200..299) {
-                    throw IllegalStateException("Server responded with HTTP $code.")
+                    throw IllegalStateException(
+                        when (code) {
+                            401, 403 -> "Access denied by server (HTTP $code)."
+                            404 -> "Playlist not found (HTTP 404)."
+                            in 500..599 -> "Server error (HTTP $code). Try again later."
+                            else -> "Server responded with HTTP $code."
+                        }
+                    )
                 }
                 val contentLength = conn.contentLengthLong
                 if (contentLength > MAX_PLAYLIST_BYTES) {
@@ -255,6 +270,13 @@ class StreamRepository(
             }
         }
         throw IllegalStateException("Too many redirects while loading playlist.")
+    }
+
+    private fun friendlyNetworkMessage(error: Exception): String = when (error) {
+        is java.net.UnknownHostException -> "Host not found. Check the link and internet connection."
+        is java.net.SocketTimeoutException -> "Connection timed out while loading playlist."
+        is javax.net.ssl.SSLException -> "Secure connection (SSL/TLS) failed for this server."
+        else -> error.message?.takeIf { it.isNotBlank() } ?: "Could not connect to playlist server."
     }
 
     private fun readLocalTextCapped(uri: Uri): String {
@@ -289,9 +311,11 @@ class StreamRepository(
     }
 
     companion object {
-        private const val CONNECT_TIMEOUT_MS = 10_000
-        private const val READ_TIMEOUT_MS = 15_000
+        private const val BROWSER_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+        private const val CONNECT_TIMEOUT_MS = 12_000
+        private const val READ_TIMEOUT_MS = 18_000
         private const val MAX_PLAYLIST_BYTES = 10L * 1024L * 1024L
-        private const val MAX_REDIRECTS = 5
+        private const val MAX_REDIRECTS = 6
     }
 }

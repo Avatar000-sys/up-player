@@ -48,7 +48,10 @@ object M3uParser {
                 line.startsWith("#EXT-X-STREAM-INF", ignoreCase = true) ||
                 line.startsWith("#EXT-X-MEDIA-SEQUENCE", ignoreCase = true) ||
                 line.startsWith("#EXT-X-ENDLIST", ignoreCase = true) ||
-                line.startsWith("#EXT-X-PLAYLIST-TYPE", ignoreCase = true)
+                line.startsWith("#EXT-X-PLAYLIST-TYPE", ignoreCase = true) ||
+                line.startsWith("#EXT-X-VERSION", ignoreCase = true) ||
+                line.startsWith("#EXT-X-MAP", ignoreCase = true) ||
+                line.startsWith("#EXT-X-INDEPENDENT-SEGMENTS", ignoreCase = true)
         }
         if (isHlsManifest) {
             return M3uParseResult.HlsMediaPlaylist
